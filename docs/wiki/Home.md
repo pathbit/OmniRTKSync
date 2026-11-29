@@ -18,6 +18,7 @@ The source of these guides is [`docs/wiki/`](https://github.com/pathbit/OmniRTKS
 | [Configuration](Configuration.md) | Every environment variable — the full headless contract |
 | [Dashboard](Dashboard.md) | The server-rendered panel, language switcher, cron logs |
 | [Authentication](Authentication.md) | Credentials, headless mode, break-glass recovery |
+| [Single Sign-On](Single-Sign-On.md) | Identity-provider sign-in and recovery for the dashboard |
 | [Logging](Logging.md) | Persistent file log, rotation, 30-day retention |
 | [Architecture](Architecture.md) | How the sync engine talks to the OmniRoute database |
 | [Remote Access](Remote-Access.md) | Tunnel, Tailscale, and what has to be on before either |
@@ -63,8 +64,6 @@ contract; only the database layer and the provider set differ.
 
 Both synchronizers listen on **port 9090 inside their container**. The published host ports
 differ so they can run side by side: `9091` for 9RTKSync, `9092` for OmniRTKSync.
-
----
 
 ---
 
