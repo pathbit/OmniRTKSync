@@ -4,7 +4,8 @@ The panel is **rendered on the server**. The HTML arrives with the data already 
 browser never queries the SQLite database, and the page works with JavaScript disabled. jQuery
 and Bootstrap only provide comfort — modals, the dropdown, and disabling a button once clicked.
 
-Reachable at **http://localhost:9092** (internal port 9090), behind HTTP Basic Auth.
+Reachable at **http://localhost:9092** (internal port 9090), behind the `/login` form; clients that do not ask for HTML use HTTP Basic
+Auth.
 
 ---
 
@@ -12,12 +13,13 @@ Reachable at **http://localhost:9092** (internal port 9090), behind HTTP Basic A
 
 | Section | What it shows |
 | :--- | :--- |
-| Security banner | Only while the factory password is still in use. |
+| Security banner | Only while no password has been set, from the screen or with `DASHBOARD_PASSWORD`. |
 | Metric cards | Total connections, OAuth accounts, API keys, registered combos. |
 | Gateway card | Gateway URL, HTTP status, latency, database summary, **Test connection**. |
 | Scheduler card | State, next run, tokens renewed, last result, **Logs**. |
 | Connections table | Provider, name, type, health, remaining validity, **Details** (button that opens the modal carrying the renewal diagnosis). |
 | Resilience combos | Registered combos and their model cascade. |
+| Registered models | What OmniRoute has synced: empty until a connection's models are synced there. |
 
 ---
 
@@ -28,7 +30,6 @@ Every control is a real HTTP request that redirects back to the freshly rendered
 
 | Control | Effect |
 | :--- | :--- |
-| **Refresh** | Plain link to `/`; re-reads the database and re-renders. |
 | **Sync now** | Triggers one scheduler cycle immediately, then reports what changed. The run lands in the history alongside the automatic ones. |
 | **Test connection** | Invalidates the 30 s probe cache and really calls the gateway. |
 
@@ -48,12 +49,17 @@ The single most useful piece of information, shown in the **details modal** each
 | `Outside the 15 min margin: renewal expected in ~9 min` | Healthy. The token is still far from expiry. |
 | `Within the 15 min margin: will be renewed on the next sweep` | Renewal is due and will happen. |
 | `Token expired: renewal will be attempted on the next sweep` | Past due — check the scheduler logs if it persists. |
-| `No expiry recorded: will be renewed on the next sweep` | The gateway did not store a readable expiry. |
+| `No expiry recorded: will be renewed on the next sweep` | The gateway stored no expiry. |
+| `The stored expiry cannot be read` | The stored value is not a date; the row shows `Unreadable expiry`. |
 | `Static key: never expires, nothing to renew` | API-key provider. |
 | `Local instance answered with 4 model(s)` | Local provider, reachable. |
 | `Local instance did not answer the model catalog` | Local provider down. |
 
 The margin comes from `REFRESH_MARGIN`.
+
+For a static key or a local instance, the **Last renewal** column and the details modal show
+when its check result was last recorded (`Result recorded`). A result that did not change is not written again, so the time is
+that of the last change, or of OmniRoute's own connection test, not of the last cycle.
 
 ---
 
@@ -73,14 +79,15 @@ The in-memory history keeps the last cycles; the durable record is the file log
 
 ## Language
 
-Default **English**, with **Português** and **Español** in the flag dropdown (real flag icons from
+Default **Português**, with **English** and **Español** in the flag dropdown (real flag icons from
 `flag-icons`, not emoji).
 
 The choice is persisted in **SQLite** — `ui_prefs.sqlite`, a database of the synchronizer's own,
 next to the other panel state files. Never in the gateway's database (that would couple our schema
-to theirs), and never in `localStorage` (which dies with the browser profile).
+to theirs), and not only in the browser, which keeps a copy in a cookie and in its own storage
+(that copy dies with the browser profile).
 
-A missing translation key falls back to English, never to the raw key.
+A missing translation key falls back to Portuguese, then to English.
 
 ---
 
@@ -90,8 +97,12 @@ An Ollama, vLLM or LM Studio instance usually needs a facade API key, which used
 up as a cloud provider. It is now recognised as **Local** and its row carries the `baseUrl` and
 the models the instance actually serves, discovered through `/api/tags` or `/v1/models`.
 
-An instance that stops answering is marked `unreachable` and shows the **Unknown** badge, instead
-of being assumed healthy.
+An instance that stops answering is marked `unreachable` and shows the **Unreachable** badge,
+instead of being assumed healthy.
+
+A connection with no key or token is probed at whatever address it has. It reads as **Local** when
+that address is `localhost`, `127.0.0.1`, `0.0.0.0`, `::1`, `host.docker.internal`, a `.local`
+name or a single-word host name, such as a Docker service (`http://ollama:11434`).
 
 ---
 
@@ -99,7 +110,7 @@ of being assumed healthy.
 
 - No access token, refresh token or API key is ever rendered.
 - `Cache-Control: no-store`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy: no-referrer`.
+  `Referrer-Policy: same-origin`.
 - `/api/status` no longer sends `Access-Control-Allow-Origin: *`.
 - Publish the port on `127.0.0.1` only.
 
@@ -113,8 +124,8 @@ Kept for automation; the dashboard itself does not use them.
 
 | Endpoint | Method | Purpose |
 | :--- | :--- | :--- |
-| `/healthz` | GET | Unauthenticated liveness probe. `OK`, `DATABASE_NOT_READY` or `GATEWAY_SERVICE_UNREACHABLE`. |
-| `/api/status` | GET | Full state as JSON. |
+| `/healthz` | GET | Unauthenticated health probe: `200 OK`, `503 DATABASE_NOT_READY` or `503 GATEWAY_SERVICE_UNREACHABLE`. What each one means is in [Troubleshooting](Troubleshooting.md#healthz-answers-503). |
+| `/api/status` | GET | State as JSON. `status` is always `online`; `gatewayReachable` says whether the gateway answers (`true`, `false`, or `null` when no gateway address is set). |
 | `/api/cron-status` | GET | Scheduler state and history. |
 | `/api/sync` | POST | Trigger a synchronization pass. |
 | `/api/cron-run` | POST | Trigger one scheduler cycle. |

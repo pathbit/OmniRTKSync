@@ -80,6 +80,16 @@ class TestOmniCLI(unittest.TestCase):
         # Deve executar sem levantar exceção
         print_status(settings)
 
+    def test_status_of_a_database_that_cannot_be_written_exits_non_zero(self):
+        settings = Settings(db_path=self.db_path, enable_web=False, validate_credentials=False)
+        saida, erros = io.StringIO(), io.StringIO()
+        with patch("omni_rtksync.cli.banco_gravavel", return_value=False), \
+                redirect_stdout(saida), redirect_stderr(erros), self.assertRaises(SystemExit) as parada:
+            print_status(settings)
+        self.assertEqual(parada.exception.code, 1)
+        self.assertIn("Conexões Registradas", saida.getvalue())
+        self.assertIn(self.db_path, erros.getvalue())
+
     def test_cli_main_status(self):
         with patch("sys.argv", ["omnirtksync", "--db-path", self.db_path, "--status"]):
             main()
@@ -99,11 +109,17 @@ class TestOmniCLI(unittest.TestCase):
         self.assertIn("SQLite database", stderr.getvalue())
 
     def test_one_shot_reports_that_the_gateway_has_not_created_the_database(self):
+        # Uma rodada única não espera: a espera pelo primeiro boot do gateway é
+        # do daemon (tests/test_espera_pelo_gateway.py). Aqui o arquivo ausente
+        # encerra com código 1 e o motivo, e continua sem ser criado.
         database = Path(self.temp_dir.name) / "absent.sqlite"
         args = ["omnirtksync", "--db-path", str(database), "--once", "--no-web"]
         with patch("sys.argv", args), redirect_stdout(io.StringIO()) as stdout:
-            main()
-        self.assertIn("Waiting for the gateway", stdout.getvalue())
+            with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as exit_signal:
+                main()
+        self.assertEqual(exit_signal.exception.code, 1)
+        self.assertIn("não encontrado", stderr.getvalue())
+        self.assertNotIn("Waiting for the gateway", stdout.getvalue())
         self.assertFalse(database.exists())
 
     def test_one_shot_returns_failure_if_a_connection_cannot_be_synchronized(self):

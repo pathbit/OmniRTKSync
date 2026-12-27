@@ -82,7 +82,11 @@ class TestOmniDiscovery(unittest.TestCase):
         self.assertTrue(ap.can_handle(conn_api))
         mod, data, notes = ap.check_and_refresh(conn_api)
         self.assertTrue(mod)
-        self.assertEqual(data["apiKey"], "sk-ant-synced")
+        # A diferença é notada, mas a chave do host não entra no que volta: ela
+        # nunca é gravada, e o que volta daqui é o que a sonda testa
+        # (tests/test_chave_de_cifra.py).
+        self.assertEqual(data["apiKey"], "old_api")
+        self.assertTrue([n for n in notes if "difere da gravada no gateway" in n], notes)
 
         # 4. Local Provider
         lp = LocalProvider()

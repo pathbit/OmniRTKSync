@@ -8,6 +8,7 @@ import threading
 import time
 import unittest
 import urllib.request
+from http.server import ThreadingHTTPServer
 
 from omni_rtksync.config import Settings
 from omni_rtksync import web as web_server
@@ -132,15 +133,15 @@ class TestQuietHandleError(unittest.TestCase):
     def _capture(self, exc):
         server = self._server_stub()
         printed = []
-        original = web_server.ThreadingHTTPServer.handle_error
-        web_server.ThreadingHTTPServer.handle_error = lambda *a, **k: printed.append(True)
+        original = ThreadingHTTPServer.handle_error
+        ThreadingHTTPServer.handle_error = lambda *a, **k: printed.append(True)
         try:
             try:
                 raise exc
             except type(exc):
                 server.handle_error(None, ("127.0.0.1", 46392))
         finally:
-            web_server.ThreadingHTTPServer.handle_error = original
+            ThreadingHTTPServer.handle_error = original
         return printed
 
     def test_broken_pipe_is_swallowed(self):

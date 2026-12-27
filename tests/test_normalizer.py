@@ -28,5 +28,29 @@ class TestNormalizer(unittest.TestCase):
         self.assertIsNone(parse_expiry_to_ms(-10))
 
 
+class TestANumberThatIsNotAnInstant(unittest.TestCase):
+    """Infinito, NaN ou um inteiro grande demais para um float não levantam: não são um instante."""
+
+    def test_the_parser_answers_none(self):
+        from omni_rtksync.models import to_epoch_ms
+
+        for valor in (10 ** 400, -(10 ** 400), float("inf"), float("-inf"), float("nan"), "inf", "-inf", "nan", "1e999", "9" * 400):
+            with self.subTest(valor=str(valor)[:12]):
+                self.assertIsNone(parse_expiry_to_ms(valor))
+                self.assertIsNone(to_epoch_ms(valor))
+
+
+class TestABooleanIsNotAnInstant(unittest.TestCase):
+    """True é um int em Python: lido como o segundo 1 de 1970, a credencial contava como vencida e a trava como expirada."""
+
+    def test_the_parser_answers_none(self):
+        from omni_rtksync.models import to_epoch_ms
+
+        for valor in (True, False):
+            with self.subTest(valor=valor):
+                self.assertIsNone(parse_expiry_to_ms(valor))
+                self.assertIsNone(to_epoch_ms(valor))
+
+
 if __name__ == "__main__":
     unittest.main()

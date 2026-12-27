@@ -3,6 +3,7 @@
 - [Home](Home.md)
 - [Installation](Installation.md)
 - [Docker Deployment](Docker-Deployment.md)
+- [Gateway Variants](Gateway-Variants.md)
 - [Configuration](Configuration.md)
 - [Dashboard](Dashboard.md)
 - [Authentication](Authentication.md)

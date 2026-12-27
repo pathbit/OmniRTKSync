@@ -84,7 +84,8 @@ class TestCatalogoVazioNaoEQueda(unittest.TestCase):
     def test_an_instance_that_does_not_answer_is_unreachable(self):
         with unittest.mock.patch.object(LocalProvider, "discover_models", return_value=([], "Connection refused")):
             _, data, _ = LocalProvider().check_and_refresh(dict(LOCAL))
-        self.assertEqual(data["testStatus"], "unreachable")
+        self.assertEqual(data["testStatus"], "error")
+        self.assertEqual(data["credentialState"], "unreachable")
 
 
 class TestErroDoProvedorNaoValidaCredencial(unittest.TestCase):
@@ -158,7 +159,9 @@ class TestResultadoDaSondagemEGravado(unittest.TestCase):
 
     def test_the_check_timestamp_feeds_the_last_renewal_column(self):
         self.assertIsNone(self.linha()["lastTested"])
-        update_connection_health(self.db, "c1", test_status="active")
+        # O carimbo acompanha um veredito que MUDOU a linha. Repetir o estado
+        # que já está gravado não regrava nada (tests/test_nao_desfaz_o_gateway.py).
+        update_connection_health(self.db, "c1", test_status="invalid")
         self.assertIsNotNone(self.linha()["lastTested"])
 
     def test_the_local_catalog_is_persisted(self):
