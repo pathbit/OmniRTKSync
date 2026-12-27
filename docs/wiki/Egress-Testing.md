@@ -59,14 +59,26 @@ the request:
 # 1. put the gateway on the bench network
 docker network connect omnirtk-egress-net <gateway-container>
 
-# 2. register the pool through the gateway's own API
-curl -s -X POST http://127.0.0.1:8082/api/settings/proxies \
-  -H 'Content-Type: application/json' \
-  -d '{"name":"bench","proxyUrl":"http://10.77.32.11:3128","isActive":true,"strictProxy":true}'
+# 2. log in: the gateway's management API answers 401 without a session
+curl -s -c cookies.txt -X POST http://127.0.0.1:8082/api/auth/login \
+  -H 'Content-Type: application/json' -d '{"password":"<INITIAL_PASSWORD>"}'
 
-# 3. bind it to a connection, then watch the proxy log while traffic flows
+# 3. register the proxy through the gateway's own API
+curl -s -b cookies.txt -X POST http://127.0.0.1:8082/api/settings/proxies \
+  -H 'Content-Type: application/json' \
+  -d '{"name":"bench","type":"http","host":"10.77.32.11","port":3128}'
+
+# 4. bind it to a gateway connection (ids: step 3 and GET /api/providers)
+curl -s -b cookies.txt -X PUT http://127.0.0.1:8082/api/settings/proxies/assignments \
+  -H 'Content-Type: application/json' \
+  -d '{"scope":"account","scopeId":"<connection-id>","proxyId":"<proxy-id>"}'
+
+# 5. watch the proxy log while traffic flows
 docker logs -f omnirtk-proxy-a
 ```
+
+These are the requests OmniRoute 3.8.56 accepted. To a body with `proxyUrl`,
+`isActive` or `strictProxy` it answers `400`, `Unrecognized keys`.
 
 A line like `10.77.32.2 TCP_TUNNEL/200 CONNECT api.provider.com:443` is the
 gateway's container address going through the proxy — the binding works.
@@ -76,22 +88,33 @@ gateway fell back to direct.**
 
 ## What was measured here
 
-Against a running OmniRoute (read on 2026-09-12):
+Against OmniRoute 3.8.56 (measured on 2026-12-25). The roles of the bench were
+rebuilt on internal Docker networks, with a fake provider as the referee; the
+compose file and the script above were not run against the gateway, and no real
+provider was called:
 
-- the pool binding works: `docker logs omnirtk-proxy-a` showed
-  `10.77.32.2 TCP_TUNNEL/200 CONNECT google.com:443`, where `10.77.32.2` is the
-  gateway's container;
-- the **pool test path** detects a dead proxy correctly:
-  `{"ok":false,"error":"Proxy test timed out"}`.
+- the account binding works: the referee saw the proxy's address, and the proxy
+  logged a `CONNECT` coming from the gateway's container;
+- with the proxy stopped the **chat path** failed: `502` with
+  `Proxy request failed: fetch failed (cause EHOSTUNREACH)`, then `503` with
+  `[Proxy Fast-Fail] Proxy unreachable`. The referee saw nothing: no fallback to
+  direct;
+- the gateway's **proxy test path**, `POST /api/settings/proxy/test`, reports
+  the dead proxy: `{"success":false,"error":"Error: connect EHOSTUNREACH …"}`.
+  With the proxy up it answered `"success":false` too, with
+  `Connection timeout (10s)`: the test asked the proxy for `api64.ipify.org`,
+  which the internal bench refuses. Here only the error text separates the two;
+- with the proxy back, the traffic left through it again.
 
-That second result is worth pausing on, because it is reassuring in a misleading
-way. The pool test says the right thing, so the operator concludes they are
-covered — while the **chat path** drops the `strictProxy` flag before it reaches
-the fetch layer and falls back to direct on failure. Reported upstream as
-[decolua/9router#4007](https://github.com/decolua/9router/issues/4007).
+That was with the provider on a non-private range (`203.0.113.0/24`, reserved
+for documentation), and the proxy on that range or on a private one
+(`10.77.33.0/24`). What changed the result was the provider's address: with the
+provider on the private range the gateway reached it **directly**, proxy up or
+stopped and on either range, while its own log (`GET /api/usage/proxy-logs`)
+recorded each of those requests under the account's proxy.
 
-So: **test the path that carries your traffic, not the one the dashboard offers
-you.** They are not the same code.
+So: **test the path that carries your traffic, and read the answer at the
+destination.** The gateway's own log is not that answer.
 
 ---
 
@@ -133,8 +156,14 @@ O passo 4 é o único que separa isolamento de aparência de isolamento.
 
 O script, como vem, dirige o `curl` — isso verifica a bancada. Para medir a
 decisão **do gateway**, configure o proxy nele e deixe-o fazer a requisição:
-conecte o container do gateway à rede da bancada, cadastre o pool pela API dele,
-vincule a uma conexão e acompanhe `docker logs -f omnirtk-proxy-a`.
+conecte o container do gateway à rede da bancada, entre na API de gestão dele
+(`POST /api/auth/login`; sem sessão ela responde `401`), cadastre o proxy
+(`POST /api/settings/proxies` com `name`, `type`, `host` e `port`), vincule a uma
+conexão do gateway (`PUT /api/settings/proxies/assignments` com `scope`,
+`scopeId` e `proxyId`) e acompanhe `docker logs -f omnirtk-proxy-a`.
+
+Esses são os pedidos que o OmniRoute 3.8.56 aceitou. A um corpo com `proxyUrl`,
+`isActive` ou `strictProxy` ele responde `400`, `Unrecognized keys`.
 
 Uma linha como `10.77.32.2 TCP_TUNNEL/200 CONNECT api.provider.com:443` é o
 endereço do container do gateway passando pelo proxy — o vínculo funciona.
@@ -144,18 +173,30 @@ atendida, o gateway caiu para saída direta.**
 
 ## O que foi medido aqui
 
-Contra um OmniRoute em execução (lido em 12/09/2026):
+Contra o OmniRoute 3.8.56 (medido em 25/12/2026). Os papéis da bancada foram
+refeitos em redes Docker internas, com um provedor falso fazendo de árbitro; o
+compose e o script acima não foram executados contra o gateway, e nenhum
+provedor real foi chamado:
 
-- o vínculo do pool funciona: o log do proxy registrou
-  `10.77.32.2 TCP_TUNNEL/200 CONNECT google.com:443`;
-- o **caminho de teste do pool** detecta um proxy morto corretamente:
-  `{"ok":false,"error":"Proxy test timed out"}`.
+- o vínculo por conta funciona: o árbitro viu o endereço do proxy, e o proxy
+  registrou um `CONNECT` vindo do container do gateway;
+- com o proxy parado o **caminho de chat** falhou: `502` com
+  `Proxy request failed: fetch failed (cause EHOSTUNREACH)`, depois `503` com
+  `[Proxy Fast-Fail] Proxy unreachable`. O árbitro não viu nada: não houve
+  saída direta;
+- o **caminho de teste do proxy** do gateway, `POST /api/settings/proxy/test`,
+  acusa o proxy morto: `{"success":false,"error":"Error: connect EHOSTUNREACH …"}`.
+  Com o proxy no ar ele também respondeu `"success":false`, com
+  `Connection timeout (10s)`: o teste pediu `api64.ipify.org` ao proxy, e a
+  bancada interna recusa esse destino. Aqui só o texto do erro separa os dois;
+- com o proxy de volta, o tráfego voltou a sair por ele.
 
-O segundo resultado merece atenção justamente por ser tranquilizador do jeito
-errado. O teste do pool responde certo, então o operador conclui que está
-protegido — enquanto o **caminho de chat** descarta a flag `strictProxy` antes de
-chegar à camada de fetch e cai para saída direta quando o proxy falha. Reportado
-em [decolua/9router#4007](https://github.com/decolua/9router/issues/4007).
+Isso foi com o provedor numa faixa não privada (`203.0.113.0/24`, reservada
+para documentação), e o proxy nessa faixa ou numa privada (`10.77.33.0/24`). O
+que mudou o resultado foi o endereço do provedor: com o provedor na faixa
+privada o gateway o alcançou **direto**, com o proxy no ar ou parado e em
+qualquer das duas faixas, enquanto o log dele (`GET /api/usage/proxy-logs`)
+registrava cada um desses pedidos sob o proxy da conta.
 
-Ou seja: **teste o caminho que carrega o seu tráfego, não o que o painel
-oferece.** Não são o mesmo código.
+Ou seja: **teste o caminho que carrega o seu tráfego, e leia a resposta no
+destino.** O log do próprio gateway não é essa resposta.

@@ -1,5 +1,6 @@
 """Tests for local instance discovery (Ollama, vLLM, LM Studio)."""
 
+import http.client
 import unittest
 import unittest.mock
 
@@ -67,6 +68,66 @@ class TestModelDiscovery(unittest.TestCase):
         self.assertEqual(urlopen.call_count, 1)
 
 
+class TestAKeyWithALineBreak(unittest.TestCase):
+    def test_it_is_not_sent_and_the_error_does_not_quote_it(self):
+        """The HTTP client refuses the header and quotes the whole value: that went to the log and the page."""
+        for chave in ("sk-SEGREDO-DA-INSTANCIA\n", "sk-SEGREDO\r\n-DA-INSTANCIA"):
+            with self.subTest(chave=chave):
+                with unittest.mock.patch(
+                    "omni_rtksync.gateway.urllib.request.urlopen",
+                    side_effect=AssertionError("nothing may leave with this key"),
+                ) as urlopen:
+                    models, error = LocalProvider().discover_models("http://127.0.0.1:11434/v1", chave)
+                self.assertEqual(models, [])
+                self.assertIn("line break", error)
+                self.assertNotIn("SEGREDO", error)
+                urlopen.assert_not_called()
+
+
+class TestAnAnswerThatIsNotHttp(unittest.TestCase):
+    """Another service on the port, or an answer cut short: the instance did not answer, and the cycle gets no error."""
+
+    ERRORS = (http.client.BadStatusLine("SSH-2.0-OpenSSH\x1b[31m"), http.client.IncompleteRead(b"{", 10))
+
+    def test_it_is_reported_by_kind_without_the_text_the_other_side_sent(self):
+        for error in self.ERRORS:
+            with self.subTest(error=type(error).__name__):
+                with unittest.mock.patch(
+                    "omni_rtksync.gateway.urllib.request.urlopen", side_effect=error
+                ) as urlopen:
+                    models, message = LocalProvider().discover_models("http://127.0.0.1:11434/v1", "sk-FAKE")
+                self.assertEqual(models, [])
+                self.assertEqual(message, f"the answer is not HTTP ({type(error).__name__})")
+                # An answer cut short on one path says nothing about the others.
+                self.assertEqual(urlopen.call_count, 3)
+
+    def test_the_connection_is_marked_unreachable(self):
+        conn = {"provider": "openai-compatible-local", "baseUrl": "http://127.0.0.1:11434/v1", "apiKey": "sk-FAKE"}
+        with unittest.mock.patch("omni_rtksync.gateway.urllib.request.urlopen", side_effect=self.ERRORS[0]):
+            _, data, messages = LocalProvider().check_and_refresh(conn)
+        self.assertEqual(data["credentialState"], "unreachable")
+        self.assertNotIn("SSH-2.0", repr(data) + repr(messages))
+
+
+class TestARequestThatCannotBeBuilt(unittest.TestCase):
+    """The error raised before the network quotes the address or a character of the key: only its kind is kept."""
+
+    def test_a_key_that_does_not_fit_a_header(self):
+        # Nothing is patched: the HTTP client refuses the header before it opens the connection.
+        for key in ("sk-SECRET-\u2026-end", "sk-SECRET-\u043a\u043b\u044e\u0447"):
+            with self.subTest(key=ascii(key)):
+                models, message = LocalProvider().discover_models("http://127.0.0.1:9/v1", key)
+                self.assertEqual(models, [])
+                self.assertEqual(message, "the request could not be built (UnicodeEncodeError)")
+
+    def test_an_address_the_client_refuses(self):
+        for address, kind in (("localhost/v1", "ValueError"), ("http://127.0.0.1:9/v 1", "InvalidURL")):
+            with self.subTest(address=address):
+                models, message = LocalProvider().discover_models(address, "sk-FAKE")
+                self.assertEqual(models, [])
+                self.assertEqual(message, f"the request could not be built ({kind})")
+
+
 class TestCheckAndRefresh(unittest.TestCase):
     def setUp(self):
         self.provider = LocalProvider()
@@ -89,7 +150,9 @@ class TestCheckAndRefresh(unittest.TestCase):
             renewed, data, messages = self.provider.check_and_refresh(self.conn)
         self.assertFalse(renewed)
         self.assertIsNotNone(data)
-        self.assertEqual(data["testStatus"], "unreachable")
+        self.assertEqual(data["testStatus"], "error")
+        self.assertEqual(data["credentialState"], "unreachable")
+        self.assertEqual(data["lastErrorType"], "network_error")
         self.assertEqual(data["lastError"], "Connection refused")
         self.assertIn("did not answer", messages[0])
 

@@ -1,7 +1,9 @@
 # Authentication
 
-The dashboard is protected by HTTP Basic Auth. Three credential sources are evaluated in a fixed
-order, implemented in [`src/omni_rtksync/auth.py`](https://github.com/pathbit/OmniRTKSync/blob/main/src/omni_rtksync/auth.py)
+Browsers sign in through the `/login` form and get a session cookie, valid for eight hours or until
+sign-out, which ends it on the server. Clients
+that do not ask for HTML (`curl`, monitors) use HTTP Basic Auth. Both follow the same rule,
+implemented in [`src/omni_rtksync/auth.py`](https://github.com/pathbit/OmniRTKSync/blob/main/src/omni_rtksync/auth.py)
 and covered by `tests/test_auth_recovery.py`.
 
 ---
@@ -10,15 +12,17 @@ and covered by `tests/test_auth_recovery.py`.
 
 A sign-in attempt is accepted when **any** of these holds:
 
-1. **Stored credentials match.** Once the password has been changed from the screen, those saved
-   credentials are the only normal way in — the factory defaults stop working.
-2. **Factory credentials match, and nothing has been stored yet.** This is the first-boot state
-   of a fresh container.
-3. **The user is `admin` and the password equals the recovery hash.** This always works, whatever
-   is stored. It is the break-glass path.
+1. **Stored credentials match.** Once a password has been set from the screen, those saved
+   credentials are the only normal way in.
+2. **`DASHBOARD_USER` and `DASHBOARD_PASSWORD` match.** With `DASHBOARD_PASSWORD` set, what the
+   screen stored is ignored ([headless mode](#headless-mode)). With it empty this rule accepts
+   nothing: there is no factory password.
+3. **The user is `admin` and the password equals the recovery hash.** It is the break-glass path,
+   whatever is stored.
 
-Anything else is invalid. All comparisons use `hmac.compare_digest`, so a wrong password does not
-leak information through response timing.
+With **Local login** off ([Single Sign-On](Single-Sign-On.md)) only the third is checked, and only
+over HTTP Basic. Anything else is invalid. All comparisons use `hmac.compare_digest`, so a wrong
+password does not leak information through response timing.
 
 ```
                    ┌──────────────────────────┐
@@ -45,11 +49,17 @@ On first boot a random recovery credential is generated, written to
 container's stdout is routinely collected, forwarded and read by many people. Read it once:
 
 ```bash
-docker exec <container> cat /app/data/db/.dashboard_recovery
+docker exec <container> cat /app/data/.dashboard_recovery
 ```
 
 Sign in with user `admin` and that value, then set your own password on the screen. Until you
 do, the dashboard shows a security banner.
+
+Changing the password asks for the current one. A session opened with the recovery credential asks
+only for the new one: that is the way back after forgetting it.
+From a browser session, `POST /api/change-password` takes it as `currentPassword`.
+A new password has 8 to 20 characters, with an uppercase letter, a lowercase letter, a digit and a
+special character.
 
 To skip this entirely, set `DASHBOARD_USER` and `DASHBOARD_PASSWORD` in the environment
 (see [Headless mode](#headless-mode)), or pin your own recovery value with
@@ -59,12 +69,12 @@ To skip this entirely, set `DASHBOARD_USER` and `DASHBOARD_PASSWORD` in the envi
 
 ## Headless mode
 
-Setting `DASHBOARD_USER` and/or `DASHBOARD_PASSWORD` in the environment makes them the **source
-of truth**:
+Setting `DASHBOARD_PASSWORD` in the environment makes `DASHBOARD_USER` and `DASHBOARD_PASSWORD`
+the **source of truth**. `DASHBOARD_USER` alone does not.
 
-- The `.dashboard_auth.json` file written by the screen is ignored.
-- Changing the password from the panel answers `409 Conflict`, with a message saying where the
-  credentials come from.
+- The credentials saved from the screen (in `ui_prefs.sqlite`) are ignored.
+- The panel refuses to change the password, with a message saying where the credentials come
+  from; `POST /api/change-password` answers `409 Conflict`.
 
 Without this, a single password change through the screen would leave both variables permanently
 inert — the file would win forever, and a redeployed container would keep the old password.
@@ -80,19 +90,18 @@ password.
 
 **Where the hash comes from**
 
-1. `DASHBOARD_RECOVERY_HASH`, if set. Pin your own value here for reproducible deployments.
+1. `DASHBOARD_RECOVERY_HASH`, if set. Pin your own value here for reproducible deployments. The
+   example compose passes it from `.env`.
 2. Otherwise a random value generated on first boot, written to `.dashboard_recovery` next to the
-   other panel state files, with mode `0600`, and logged **once** at `WARNING`:
+   other panel state files, with mode `0600`. The log names the file, never the value:
 
 ```
-[AUTH] Recovery hash generated. To recover access use user 'admin' and this password:
-       a3f1... (keep it safe; set DASHBOARD_RECOVERY_HASH to pin your own)
+[AUTH] Credencial de recuperacao gerada para o usuario 'admin'. Leia com: docker exec <container> cat /app/data/.dashboard_recovery  (ou fixe a sua com DASHBOARD_RECOVERY_HASH)
 ```
 
-**Retrieving it later**
+**Retrieving it**
 
 ```bash
-docker logs omnirtk-sync 2>&1 | grep "Recovery hash"
 docker exec omnirtk-sync cat /app/data/.dashboard_recovery
 ```
 
@@ -113,7 +122,7 @@ The panel and the SQLite database it reads must never be reachable from the inte
 - Publish the port on loopback only: `"127.0.0.1:9092:9090"`. The shipped compose example already
   does this.
 - The page itself is served with `Cache-Control: no-store`, `X-Frame-Options: DENY`,
-  `X-Content-Type-Options: nosniff` and `Referrer-Policy: no-referrer`.
+  `X-Content-Type-Options: nosniff` and `Referrer-Policy: same-origin`.
 - `/api/status` no longer sends `Access-Control-Allow-Origin: *`, so another site cannot read it
   from a browser.
 - The rendered page never contains access tokens, refresh tokens or API keys — only provider,

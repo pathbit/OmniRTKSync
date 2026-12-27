@@ -1,7 +1,7 @@
 # OmniRTKSync
 
 **OmniRoute Universal Token & Connection Synchronizer** — a high-availability guardian for
-[OmniRoute](https://github.com/diegosouzapw/OmniRoute) gateways. It keeps OAuth accounts alive, heals
+[OmniRoute](https://github.com/cheaper-inference/OmniRoute) gateways. It keeps OAuth accounts alive, heals
 credential formats the gateway cannot read, clears stale rate-limit locks, and reports exactly
 why each connection was or was not renewed.
 
@@ -15,6 +15,7 @@ The source of these guides is [`docs/wiki/`](https://github.com/pathbit/OmniRTKS
 | :--- | :--- |
 | [Installation](Installation.md) | Docker Compose and local virtual environment |
 | [Docker Deployment](Docker-Deployment.md) | Docker run, Compose, Headroom, Caveman, Tunnel, Tailscale |
+| [Gateway Variants](Gateway-Variants.md) | OmniRoute, its forks and rewrites: which ones work, and the lines to set for each |
 | [Configuration](Configuration.md) | Every environment variable — the full headless contract |
 | [Dashboard](Dashboard.md) | The server-rendered panel, language switcher, cron logs |
 | [Authentication](Authentication.md) | Credentials, headless mode, break-glass recovery |
@@ -37,13 +38,16 @@ The source of these guides is [`docs/wiki/`](https://github.com/pathbit/OmniRTKS
 refresh for that connection, and the account 401s until someone re-authenticates by hand.
 OmniRTKSync writes ISO-8601 there, the gateway's own native format.
 
-**Proactive OAuth renewal.** Google Antigravity and Gemini CLI tokens are refreshed before they
-expire, using a configurable margin (`REFRESH_MARGIN`, default 15 minutes). Credentials found on
-the host (`~/.gemini/`, `~/.config/antigravity/`) are picked up and synced into the gateway.
+**Proactive OAuth renewal.** Google Antigravity tokens, and Gemini CLI ones kept from an older
+gateway (OmniRoute 3.8.56 no longer offers that login), are refreshed before they
+expire, using a configurable margin (`REFRESH_MARGIN`, default 15 minutes). OAuth credentials found
+on the host (`~/.gemini/`, `~/.config/antigravity/`) are used for the renewal of the same account
+only (same e-mail or same refresh token); an API key found on
+the host is only compared with the stored one, never written. What a renewal writes, and what it
+leaves alone, is in [Architecture](Architecture.md).
 
-**Rate-limit unlocking.** Expired `rateLimitedUntil` locks and stale `modelLock_*` entries are
-removed, and `backoffLevel` is reset, so a connection stops being skipped once its cooldown has
-actually passed.
+**Rate-limit unlocking.** An expired `rate_limited_until` is cleared, so a connection stops being
+skipped once its cooldown has actually passed. A limit still running is left as it is.
 
 **Local provider health.** Ollama, vLLM, LM Studio and any OpenAI-compatible local instance are
 probed for their model catalog. A local instance that stops answering is marked `unreachable`
@@ -60,36 +64,25 @@ queries the SQLite database.
 If you run the original [9Router](https://github.com/decolua/9router) instead of OmniRoute, use
 [9RTKSync](https://github.com/pathbit/9RTKSync), which targets that gateway's JSON-column
 schema. The two projects share the same dashboard, logging, authentication and configuration
-contract; only the database layer and the provider set differ.
+contract; only the database layer and the provider set differ. For a
+[LiteLLM](https://github.com/BerriAI/litellm) proxy there is a third sibling,
+[LiteLlmRTKSync](https://github.com/pathbit/LiteLlmRTKSync): it shares the authentication, session
+and logging code, but reads the proxy's administrative API and never writes to the gateway.
 
-Both synchronizers listen on **port 9090 inside their container**. The published host ports
-differ so they can run side by side: `9091` for 9RTKSync, `9092` for OmniRTKSync.
+The three synchronizers listen on **port 9090 inside their container**. The published host
+ports differ so they can run side by side: `9091` for 9RTKSync, `9092` for OmniRTKSync, `9093`
+for LiteLlmRTKSync.
 
 ---
 
 ## Signing in to the dashboard
 
-| | |
-| :--- | :--- |
-| **Address** | `http://localhost:9092` |
-| **User** | `admin` — or whatever `DASHBOARD_USER` says |
-| **Password** | the value you set in `DASHBOARD_PASSWORD` |
-
-There is **no factory password**: a fixed one shipped in an image is public the
-moment the image is. Set yours in `.env` before bringing the stack up.
-
-Brought it up without setting one? The container generated a recovery
-credential on first boot — read it and sign in as `admin`, then set a real
-password on the screen:
-
-```bash
-docker exec omnirtk-sync cat /app/data/.dashboard_recovery
-```
-
-Full detail in [Authentication](Authentication.md).
+**http://localhost:9092**, user `admin` (or `DASHBOARD_USER`). There is no factory
+password: set `DASHBOARD_PASSWORD` in `.env`, or sign in with the recovery credential generated on
+first boot. See [Authentication](Authentication.md).
 
 ## License
 
 MIT — see [LICENSE](https://github.com/pathbit/OmniRTKSync/blob/main/LICENSE).
 
-Built by [Pathbit](https://pathbit.co/).
+Built by [Pathbit](https://www.pathbit.com.br/).

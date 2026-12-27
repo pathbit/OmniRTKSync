@@ -148,7 +148,10 @@ class TestSettingsAuthIntegration(unittest.TestCase):
         self.tmp_dir.cleanup()
 
     def _settings(self, **env):
-        base = {"DB_PATH": self.db_path, "DATA_DIR": self.tmp_dir.name}
+        # O ambiente e trocado inteiro (clear=True): sem HOME e HOST_HOME aqui,
+        # o Settings procurava o host na pasta pessoal de quem roda a suite.
+        base = {"DB_PATH": self.db_path, "DATA_DIR": self.tmp_dir.name,
+                "HOME": self.tmp_dir.name, "HOST_HOME": self.tmp_dir.name}
         base.update(env)
         with unittest.mock.patch.dict(os.environ, base, clear=True):
             return Settings.from_env(env_file=""), dict(base)

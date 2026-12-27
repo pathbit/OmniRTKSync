@@ -208,7 +208,8 @@ class TestApiKeyProviderIntegration(unittest.TestCase):
         _, data, msgs = provider.check_and_refresh(
             self.row("groq", {"apiKey": "revogada", "testStatus": "active"})
         )
-        self.assertEqual(data["testStatus"], "invalid")
+        self.assertEqual(data["testStatus"], "error")
+        self.assertEqual(data["lastErrorType"], "upstream_auth_error")
         self.assertEqual(data["credentialState"], cc.STATE_INVALID)
         self.assertTrue(any("RECUSADA" in m for m in msgs))
 

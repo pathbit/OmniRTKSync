@@ -13,7 +13,15 @@ from .auth import (
     validate_password_strength,
     resolve_recovery_hash,
     verify_credentials,
+    is_recovery_credential,
 )
+from .fronteira import le_nomes_permitidos, le_proxies_confiaveis
+
+
+# Pasta .gemini do HOME do processo dentro do container (ele roda como root):
+# candidata fixa da descoberta, ao lado de HOST_HOME. Tem nome para que a suite
+# de testes a aponte para uma pasta temporaria em vez de ler a de quem a roda.
+PASTA_GEMINI_DO_CONTAINER = "/root/.gemini"
 
 
 def load_dotenv(dotenv_path: str = ".env") -> None:
@@ -65,6 +73,10 @@ class Settings:
     # que permite operar 100% headless (Docker, Kubernetes, CI) sem nunca abrir o
     # dashboard para configurar nada.
     dashboard_auth_from_env: bool = False
+    # Proxies reversos cujo `X-Forwarded-For` vale (TRUSTED_PROXIES).
+    trusted_proxies: tuple = ()
+    # Nomes, além dos óbvios, a que o painel atende (ALLOWED_HOSTS).
+    allowed_hosts: tuple = ()
 
     def get_recovery_file_path(self) -> str:
         """Caminho do arquivo que guarda o hash de recuperação gerado localmente."""
@@ -98,6 +110,15 @@ class Settings:
             factory_password=self.dashboard_password,
             recovery_hash=self.get_recovery_hash(),
         )
+
+    def is_recovery_credential(self, user: str, password: str) -> bool:
+        """A credencial de recuperação: `admin` com o valor em vigor."""
+        return is_recovery_credential(user, password, self.get_recovery_hash())
+
+    def get_local_user(self) -> str:
+        """O nome da conta local do painel: o gravado pela tela, senão o do ambiente."""
+        stored = self.get_stored_credentials()
+        return stored[0] if stored else (self.dashboard_user or "admin")
 
     def get_prefs_path(self) -> str:
         """Banco SQLite do painel, onde vivem preferencias e credenciais."""
@@ -211,7 +232,11 @@ class Settings:
             os.path.join(host_home, ".gemini", "oauth_creds.json"),
             os.path.join(host_home, ".gemini", "jetski-standalone-oauth-token"),
             os.path.join(host_home, ".config", "antigravity", "jetski-standalone-oauth-token"),
-            "/root/.gemini/jetski-standalone-oauth-token",
+            # O caminho fixo e o HOME do processo dentro do container: com um
+            # HOST_HOME informado que nao existe, ele tambem nao e lido.
+            os.path.join(PASTA_GEMINI_DO_CONTAINER, "jetski-standalone-oauth-token")
+            if os.path.isdir(host_home)
+            else "",
         ]
         valid_paths = [p for p in default_paths if p]
 
@@ -267,4 +292,6 @@ class Settings:
             not in ("0", "false", "no"),
             validation_timeout=float(os.environ.get("CREDENTIAL_CHECK_TIMEOUT", "8")),
             dashboard_auth_from_env=auth_from_env,
+            trusted_proxies=le_proxies_confiaveis(os.environ.get("TRUSTED_PROXIES", "")),
+            allowed_hosts=le_nomes_permitidos(os.environ.get("ALLOWED_HOSTS", "")),
         )

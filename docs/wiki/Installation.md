@@ -10,7 +10,7 @@ For a complete guide covering Docker run, Compose, Headroom, Caveman, Tunnel, an
 [Português (Brasil)](https://github.com/pathbit/OmniRTKSync/blob/main/README.md#início-rápido) · [Español](#inicio-rápido)
 
 - For Docker deployment, install [Docker with Compose](https://docs.docker.com/compose/install/). The official images support `linux/amd64` and `linux/arm64`.
-- When connecting to an existing gateway, have [OmniRoute](https://github.com/diegosouzapw/OmniRoute) running and accessible to the synchronizer.
+- When connecting to an existing gateway, have [OmniRoute](https://github.com/cheaper-inference/OmniRoute) running and accessible to the synchronizer.
 - For local development, install [Python 3.10 or later](https://www.python.org/downloads/) and use a virtual environment. Install [Git](https://git-scm.com/downloads) to clone the repository.
 - For the optional agent tools, install [Node.js 24 LTS or later](https://nodejs.org/en/download) and follow the [agent tools quick start](https://github.com/pathbit/OmniRTKSync/blob/main/docs/agent-tools.en.md).
 
@@ -53,82 +53,17 @@ El primer comando debe terminar correctamente. Después del inicio, abre el pane
 
 ## Docker Compose
 
-Install [Docker with Compose](https://docs.docker.com/compose/install/) before running the examples.
+[`docker-compose.example.yml`](https://github.com/pathbit/OmniRTKSync/blob/main/docker-compose.example.yml)
+is the stack to copy; [Quick start](#quick-start) brings it up, and the dashboard answers on
+**http://localhost:9092**. To add the synchronizer to a gateway you already run, copy its
+`omnirtk-sync` service and give it your gateway's data volume and address;
+[Why these details matter](#why-these-details-matter) says what must match.
 
 The official image is published to GHCR by GitHub Actions:
 
 ```bash
 docker pull ghcr.io/pathbit/omnirtksync:latest
 ```
-
-A working `docker-compose.yml` alongside the gateway:
-
-```yaml
-name: omnirtksync-stack
-
-services:
-  omnirtk-router:
-    image: diegosouzapw/omniroute:latest
-    container_name: omnirtk-router
-    hostname: omnirtk-router
-    networks:
-      - omnirtksync-net
-    restart: unless-stopped
-    ports:
-      # 20128 dentro do container; 8082 no host.
-      - "127.0.0.1:8082:20128"
-    environment:
-      - DATA_DIR=/app/data
-      - PORT=20128
-      - HOSTNAME=0.0.0.0
-    volumes:
-      - omniroute_data:/app/data
-
-  omnirtk-sync:
-    image: ghcr.io/pathbit/omnirtksync:latest
-    container_name: omnirtk-sync
-    hostname: omnirtk-sync
-    networks:
-      - omnirtksync-net
-    restart: unless-stopped
-    ports:
-      # Internal port 9090 (same in OmniRTKSync); published on 9092.
-      # The 127.0.0.1 bind keeps the panel and the SQLite file off the internet.
-      - "127.0.0.1:9092:9090"
-    volumes:
-      - omniroute_data:/app/data
-      - ${HOME}:/root/host:ro
-      - omnirtksync_logs:/app/data/logs
-    environment:
-      - HOST_HOME=/root/host
-      - DB_PATH=/app/data/storage.sqlite
-      - OMNIROUTE_URL=http://omnirtk-router:20128
-      - SYNC_INTERVAL=300
-      - REFRESH_MARGIN=900
-      - WEB_PORT=9090
-      - DASHBOARD_USER=admin
-      - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD:-}
-      - LOG_DIR=/app/data/logs
-      - LOG_RETENTION_DAYS=30
-    depends_on:
-      - omnirtk-router
-    healthcheck:
-      test: ["CMD", "/opt/venv/bin/python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:9090/healthz', timeout=3)"]
-      interval: 15s
-      timeout: 5s
-      retries: 3
-      start_period: 10s
-
-volumes:
-  omniroute_data:
-  omnirtksync_logs:
-
-networks:
-  omnirtksync-net:
-    name: omnirtksync-net
-```
-
-Then open **http://localhost:9092**.
 
 ### Why these details matter
 
@@ -140,6 +75,8 @@ Then open **http://localhost:9092**.
 - **The port is bound to `127.0.0.1`.** The panel reads credential metadata; it must not be
   reachable from the internet.
 - **A named volume for the logs.** Otherwise they die with the container. See [Logging](Logging.md).
+- **Gateway image, encryption key and `user:`.** The official image name, where the key is read
+  from and what a fork or rewrite of the gateway needs are in [Gateway Variants](Gateway-Variants.md).
 
 ---
 
@@ -160,14 +97,14 @@ pip install -e .
 ### Commands
 
 ```bash
-# Connection and combo status, no changes written
-OmniRTKSync --status --db-path ~/.omniroute/data/storage.sqlite
+# Connection and combo status; the gateway's database is not written
+OmniRTKSync --status --db-path ~/.omniroute/storage.sqlite
 
 # One immediate synchronization pass
-OmniRTKSync --once --db-path ~/.omniroute/data/storage.sqlite
+OmniRTKSync --once --db-path ~/.omniroute/storage.sqlite
 
 # Continuous daemon with the dashboard
-OmniRTKSync --daemon --db-path ~/.omniroute/data/storage.sqlite
+OmniRTKSync --daemon --db-path ~/.omniroute/storage.sqlite
 
 # Daemon without the web server
 OmniRTKSync --daemon --no-web
@@ -175,6 +112,10 @@ OmniRTKSync --daemon --no-web
 
 `--db-path` is optional: without it the synchronizer probes the usual locations. See
 [Configuration](Configuration.md).
+
+`--status` and `--once` exit `1`, with the reason, when the path holds no database this
+synchronizer can use (missing, another project's, unreadable, read-only). Only the daemon waits for the
+gateway to create it. The reasons are in [Gateway Variants](Gateway-Variants.md).
 
 ---
 
@@ -196,13 +137,13 @@ make venv && make test
 ## Upgrading
 
 ```bash
-docker compose pull omnirtk-sync
-docker compose up -d omnirtk-sync
+docker compose --env-file .env -f docker-compose.example.yml pull omnirtk-sync
+docker compose --env-file .env -f docker-compose.example.yml up -d omnirtk-sync
 ```
 
-State that survives upgrades lives in the data volume: `.dashboard_auth.json` (screen-set
-credentials), `.dashboard_recovery` (break-glass hash) and `ui_prefs.sqlite` (interface
-language). None of them are stored in the gateway's own database.
+State that survives upgrades lives in the data volume: `ui_prefs.sqlite` (interface language and
+screen-set credentials) and `.dashboard_recovery` (break-glass credential). Neither is stored in
+the gateway's own database.
 
 ## Configuration: `.env` from the example
 
@@ -213,13 +154,10 @@ compose file — Compose finds it on its own, with no flag.
 make setup      # creates .env from .env.example, never overwriting an existing one
 ```
 
-The target then lists exactly which variables were left blank. Fill them in and
-bring the stack up.
+The target then lists the blank variables; only `INITIAL_PASSWORD` and `JWT_SECRET` must have a value.
 
 `.env` is never versioned, and `.env.example` carries no secret value — a value
-published in an example file is a public credential by definition. A test
-guarantees every variable a compose requires exists in the example, so
-`cp .env.example .env` never produces an incomplete `.env`.
+published in an example file is a public credential by definition.
 
 ## Ports
 
