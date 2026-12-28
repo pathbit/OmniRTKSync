@@ -168,7 +168,7 @@ or the allowed list would also tell an attacker how far they got; the real reaso
 | State not used before | apart from the cookie, the server remembers what it consumed: single use for real |
 | No error, and a code is present | |
 | The code exchanged with proof of key possession | the code travels in the address bar and stays in history; the key never leaves the cookie |
-| `iss` equals the configured issuer | one provider at a time, so there is one right answer |
+| `iss` equals the configured issuer | one OpenID Connect issuer is configured, so there is one right answer |
 | `aud` contains the client ID | a valid token issued for a *different* service must not work here |
 | Not expired, and issued within five minutes | a generous tolerance turns a deadline into decoration |
 | Nonce equals the one from the cookie | ties the token to that particular trip |

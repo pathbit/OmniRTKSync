@@ -169,7 +169,7 @@ também contaria a um atacante até onde ele chegou; o motivo real vai para o lo
 | State ainda não usado | além do cookie, o servidor lembra o que consumiu: uso único de verdade |
 | Nenhum erro, e há um código | |
 | Código trocado com prova de posse da chave | o código viaja na barra de endereço e fica no histórico; a chave nunca sai do cookie |
-| `iss` igual ao emissor configurado | um provedor por vez, então há uma resposta certa |
+| `iss` igual ao emissor configurado | há um só emissor OpenID Connect configurado, então há uma resposta certa |
 | `aud` contém o client ID | um token válido emitido para *outro* serviço não pode funcionar aqui |
 | Não expirado, e emitido há no máximo cinco minutos | uma tolerância generosa transforma prazo em enfeite |
 | Nonce igual ao do cookie | amarra o token àquela ida específica |
