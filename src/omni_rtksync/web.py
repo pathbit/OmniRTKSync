@@ -1029,7 +1029,7 @@ class DashboardHandler(BaseHTTPRequestHandler):
             return
 
         try:
-            document = sso.try_discover(cfg_obj.issuer)
+            document = sso.discover(cfg_obj.issuer)
             state = secrets.token_urlsafe(32)
             nonce = secrets.token_urlsafe(32)
             verifier, challenge = sso.new_pkce_challenge()
