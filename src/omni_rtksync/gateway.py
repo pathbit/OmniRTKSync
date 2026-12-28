@@ -984,27 +984,34 @@ def update_connection_health(
         preserve_gateway = False
         owned = False
         health = {}
-        if removing or rejecting:
+        inconclusive = credential_state in (STATE_UNREACHABLE, STATE_RATE_LIMITED)
+        if removing or rejecting or inconclusive:
             if "data" in cols and "test_status" not in cols:
                 verdict = health = _decode_json(linha["data"]) or {}
             else:
                 verdict = (_decode_json(linha["provider_specific_data"]) or {}) if "provider_specific_data" in cols else {}
                 health = {key: linha[col] for col, key in _HEALTH_FIELDS.items() if col in cols}
             owned = _probe_owns_rejection(verdict, health)
+            # A timeout or rate limit says nothing about a rejected key. Keep its
+            # original stamp so disabling the check can still remove that refusal.
+            if inconclusive and (
+                owned or (read_checked_at is not None and verdict.get("credentialState") == STATE_INVALID)
+            ):
+                return False
             if removing:
                 # Re-read under the write lock. An old snapshot must not clear a newer probe.
                 if read_checked_at is not None and verdict.get("credentialCheckedAt") != read_checked_at:
                     return False
-                test_status = last_error = last_error_type = None
+                test_status = last_error = None
                 if owned:
                     novo.update({col: None for col in _REJECTION_FIELDS if col in cols})
-            elif not owned and (
+            elif rejecting and not owned and (
                 str(health.get("testStatus") or "").strip().lower() in (*ESTADOS_TERMINAIS, "error", "invalid", "failed")
                 or health.get("lastError") or health.get("lastErrorSource") or health.get("errorCode")
             ):
                 # Keep an independent gateway failure intact even during the rejecting cycle.
                 preserve_gateway = True
-                test_status = last_error = last_error_type = None
+                test_status = last_error = None
 
         if test_status and "test_status" in cols:
             permitido = _pode_declarar_ativa(linha, cols) if test_status == "active" else not terminal

@@ -40,9 +40,11 @@ class StoredVerdict(unittest.TestCase):
             conn.row_factory = sqlite3.Row
             return conn.execute(statement, values).fetchone()
 
-    def cycle(self, enabled):
+    def cycle(self, enabled, status=401):
         def refuse(request, timeout=None):
-            raise urllib.error.HTTPError(request.full_url, 401, "Unauthorized", {}, None)
+            if status is None:
+                raise TimeoutError("probe timed out")
+            raise urllib.error.HTTPError(request.full_url, status, "Probe refused", {}, None)
 
         with unittest.mock.patch.dict(os.environ, {"CREDENTIAL_CHECK_ENABLED": str(int(enabled))}), \
                 unittest.mock.patch("omni_rtksync.cli.log_msg"):
@@ -83,6 +85,19 @@ class StoredVerdict(unittest.TestCase):
         self.cycle(False)
         self.assertEqual(dict(self.sql("SELECT * FROM provider_connections")), after)
 
+    def test_inconclusive_checks_keep_the_rejection_until_checks_are_disabled(self):
+        before = self.rejected_row()
+        for status in (None, 429):
+            with self.subTest(status=status):
+                self.cycle(True, status)
+                self.assertEqual(self.health(), "invalid")
+                self.assertEqual(dict(self.sql("SELECT * FROM provider_connections")), before)
+        self.cycle(False)
+        self.assertEqual(self.health(), "not_checked")
+        after = dict(self.sql("SELECT * FROM provider_connections"))
+        self.assertEqual(json.loads(after["provider_specific_data"]), {"other": 1})
+        self.assertIsNone(after["last_error"])
+
     def test_gateway_changes_after_the_snapshot_are_not_rolled_back(self):
         before = self.rejected_row()
         later = "2099-01-01T00:00:00Z"
@@ -112,6 +127,7 @@ class StoredVerdict(unittest.TestCase):
                  "last_error_source='gateway', provider_specific_data='{}'")
         before = dict(self.sql("SELECT * FROM provider_connections"))
         self.cycle(True)
+        self.cycle(True, 429)
         self.cycle(False)
         after = dict(self.sql("SELECT * FROM provider_connections"))
         for field in ("test_status", "last_error", "last_error_source", "last_error_at", "last_tested"):
@@ -149,6 +165,10 @@ class StoredVerdict(unittest.TestCase):
                                  last_error="API key rejected by the provider (HTTP 403)")
         rejected = json.loads(self.sql("SELECT data FROM providerConnections")[0])
         self.assertEqual(self.health(), "invalid")
+        self.assertFalse(update_connection_health(self.db, "k", credential_state="rate_limited",
+                                                  read_checked_at=rejected["credentialCheckedAt"]))
+        self.assertEqual(self.health(), "invalid")
+        self.assertEqual(json.loads(self.sql("SELECT data FROM providerConnections")[0]), rejected)
         self.assertTrue(update_connection_health(self.db, "k", credential_state=""))
         self.assertEqual(self.health(), "not_checked")
         self.assertEqual(json.loads(self.sql("SELECT data FROM providerConnections")[0]), existing)
