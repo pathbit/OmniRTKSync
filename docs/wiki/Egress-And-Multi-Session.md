@@ -91,10 +91,10 @@ than to a separate assignment table.
 
 The dashboard surfaces the binding **read-only**, per connection:
 
-- **bound** — the account has its own egress, and the dashboard names it;
-- **shared** — no binding; this account leaves through the same address as the
-  rest;
-- **unknown** — the installation is older than the proxy tables.
+- **own egress** — the account has its own egress, and the dashboard names it;
+- **shares the gateway address with N accounts** — no binding. The warning appears from the
+  second such account onwards; a single one shows **gateway address (only account)**;
+- **egress unknown** — the database carries no proxy information for the account.
 
 The synchronizer never creates, edits or deletes a proxy, an assignment or a
 rotation strategy. It reads, and it tells you what it found. Ownership of the

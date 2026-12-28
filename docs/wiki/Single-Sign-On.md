@@ -3,7 +3,8 @@
 English | [Português (Brasil)](Single-Sign-On-pt-BR.md)
 
 The dashboard can accept a second way in: an identity provider you already run — Google Workspace,
-Microsoft Entra ID, Okta, Keycloak — through **OpenID Connect**. It is optional and off by default.
+Microsoft Entra ID, Okta, Keycloak — through **OpenID Connect**, or SAML 2.0 in an image built with
+it. It is optional and off by default.
 The local user and password form stays unless you turn off **Local login (Username and password)**
 in Settings.
 

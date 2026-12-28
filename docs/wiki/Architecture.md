@@ -4,22 +4,22 @@ OmniRTKSync is a sidecar. It shares the OmniRoute SQLite file through a Docker v
 state the gateway keeps about its own connections.
 
 ```
-        ┌───────────────────────────────┐
-        │  host home (read-only mount)  │
-        │  ~/.gemini, ~/.config/…       │
-        └───────────────┬───────────────┘
-                        │ discovery
-                        ▼
- ┌────────────┐   ┌───────────┐   shared volume   ┌──────────────────────┐
- │  browser   │──►│ OmniRTKSync  │◄─────────────────►│ storage.sqlite       │
- │  :9092     │   │  :9090    │                   │ provider_connections │
- └────────────┘   └─────┬─────┘                   └──────▲───────────────┘
-                        │ HTTP probe                     │
-                        ▼                                │
-                  ┌───────────┐                          │
-                  │  OmniRoute  │──────────────────────────┘
-                  │  :20128   │
-                  └───────────┘
+          ┌───────────────────────────────┐
+          │  host home (read-only mount)  │
+          │  ~/.gemini, ~/.config/…       │
+          └───────────────┬───────────────┘
+                          │ discovery
+                          ▼
+ ┌────────────┐   ┌───────────────┐   shared volume   ┌──────────────────────┐
+ │  browser   │──►│  OmniRTKSync  │◄─────────────────►│ storage.sqlite       │
+ │  :9092     │   │  :9090        │                   │ provider_connections │
+ └────────────┘   └───────┬───────┘                   └──────▲───────────────┘
+                          │ HTTP probe                       │
+                          ▼                                  │
+                  ┌───────────────┐                          │
+                  │  OmniRoute    │──────────────────────────┘
+                  │  :20128       │
+                  └───────────────┘
 ```
 
 ---
@@ -92,11 +92,11 @@ stored one is written to the gateway. A host API key is only compared, never wri
 ## Interoperating with the gateway's format
 
 The synchronizer and the gateway share a database, so they must agree on how values are shaped.
-Two conventions matter:
+Three conventions matter:
 
-- **`expires_at`.** A TEXT column read with `new Date(...)`, so a numeric epoch written as text
-  becomes an Invalid Date and the gateway concludes the connection has no known expiry.
-  OmniRTKSync writes **ISO-8601 UTC**.
+- **`expires_at`.** A TEXT column. OmniRoute releases without the fix read it with
+  `new Date(...)`, so a numeric epoch written as text became an Invalid Date and the connection
+  had no known expiry; 3.8.56, the version tested, reads it. OmniRTKSync writes **ISO-8601 UTC**.
 - **`token_expires_at`.** The gateway prefers it to `expires_at`, so a renewal writes both with
   the same instant.
 - **`test_status`.** OmniRoute only treats `"active"` as healthy; `"ok"` is not recognised and
@@ -129,8 +129,11 @@ Written next to the database (or `DATA_DIR`), never inside the gateway's schema:
 | :--- | :--- |
 | `.dashboard_auth.json` | Legacy: credentials set from the screen by older versions; read only when `ui_prefs.sqlite` holds none. |
 | `.dashboard_recovery` | Break-glass hash, mode `0600`. |
-| `ui_prefs.sqlite` | Interface language and the credentials set from the screen (the password as a PBKDF2 hash). |
+| `ui_prefs.sqlite` | Interface language, the credentials set from the screen (the password as a PBKDF2 hash) and single sign-on settings. |
+| `.sso_client_secret` | OIDC client secret typed on the screen, mode `0600`. |
 | `logs/omnirtksync.log` | Rotating persistent log. |
+
+---
 
 ## Encryption at rest
 

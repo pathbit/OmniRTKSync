@@ -217,7 +217,7 @@ not measurements and are not dressed as such:
 > above says plainly that it has to be measured — on your own team, by counting
 > concurrent sessions, not by reading this page. It is printed at the top of
 > `tools/sizing.py`'s output under the label `chosen` precisely so it never
-> gets quoted as a finding. Section "`c` moves the answer more than `N` does"
+> gets quoted as a finding. The point "`c` moves the answer more than `N` does"
 > below is the reason to care: this is the single input that most deserves your
 > own measurement.
 
@@ -629,11 +629,12 @@ That is **one** connection on **one** provider, so read it as "this credential
 lasts an hour", not as "OAuth tokens last an hour".
 
 The "it logs itself out after an hour" complaint is a **storage format** problem,
-not a shortage of quota: `expires_at` is a TEXT column that OmniRoute reads with
-`new Date(...)`, so a numeric epoch written as text becomes an invalid date, the
-gateway concludes the connection has no known expiry, and proactive renewal
-stops for that connection. The synchronizer writes ISO-8601 there, the gateway's
-own native format (`update_connection` in `src/omni_rtksync/gateway.py`). **Neither clock
+not a shortage of quota: `expires_at` is a TEXT column that OmniRoute releases
+without the fix read with `new Date(...)`, so a numeric epoch written as text became
+an invalid date, the gateway concluded the connection had no known expiry, and
+proactive renewal stopped for that connection. 3.8.56, the version tested, renews it.
+The synchronizer writes ISO-8601 there, the gateway's own native format
+(`update_connection` in `src/omni_rtksync/gateway.py`). **Neither clock
 belongs in the capacity formula.** [Upstream Fixes](Upstream-Fixes.md) has the
 gateway-side story of that parsing bug.
 
