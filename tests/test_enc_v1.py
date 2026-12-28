@@ -1,8 +1,8 @@
-"""enc:v1 — interop de cifra com o armazenamento do OmniRoute.
+"""enc:v1 — encryption interop with OmniRoute storage.
 
-O vetor INTEROP foi gerado com o scryptSync + AES-256-GCM do Node.js (os
-mesmos parâmetros do bundle do OmniRoute) contra a chave de teste — a prova
-de que o Python lê exatamente o que o gateway escreve.
+The INTEROP vector was generated with Node.js scryptSync + AES-256-GCM (the same
+parameters as the OmniRoute bundle) against the test key — proof that Python
+reads exactly what the gateway writes.
 """
 
 from __future__ import annotations
@@ -12,84 +12,86 @@ import sqlite3
 import tempfile
 import unittest
 import unittest.mock
+from contextlib import closing
 
 from omni_rtksync import gateway
 from omni_rtksync.gateway import _aes, decrypt, decrypt_if_needed, encrypt, is_encrypted
 
-CHAVE = "teste-chave-de-campo-32bytes"
+KEY = "teste-chave-de-campo-32bytes"
 INTEROP_NODE = "enc:v1:b321265c13c4321569e5def33f2e5e46:0101a8fc1b2ae325092ffed20fdfcd0920abb6e9:573d1423166eee97e8eab80aa4851b5a"
-SEGREDO = "sk-teste-segredo-123"
+SECRET = "sk-teste-segredo-123"
 
-# A pycryptodome e dependencia declarada do pacote; ela so falta num ambiente
-# que roda o codigo-fonte sem instalar nada. Ai o modulo degrada (devolve o
-# valor cifrado intacto) e estes testes se declaram pulados, em vez de falhar.
-COM_AES = _aes() is not None
+# pycryptodome is a declared dependency of the package; it is only missing in an
+# environment that runs the source without installing anything. Then the module
+# degrades (returns the encrypted value untouched) and these tests declare
+# themselves skipped instead of failing.
+WITH_AES = _aes() is not None
 
 
-@unittest.skipUnless(COM_AES, "pycryptodome nao instalada")
+@unittest.skipUnless(WITH_AES, "pycryptodome not installed")
 class EncV1InteropTest(unittest.TestCase):
     def setUp(self) -> None:
-        os.environ["STORAGE_ENCRYPTION_KEY"] = CHAVE
+        os.environ["STORAGE_ENCRYPTION_KEY"] = KEY
 
     def tearDown(self) -> None:
         os.environ.pop("STORAGE_ENCRYPTION_KEY", None)
 
-    def test_decifra_valor_produzido_pelo_node(self) -> None:
-        self.assertEqual(decrypt(INTEROP_NODE), SEGREDO)
+    def test_decrypts_a_value_produced_by_node(self) -> None:
+        self.assertEqual(decrypt(INTEROP_NODE), SECRET)
 
-    def test_round_trip_cifra_e_decifra(self) -> None:
-        cifrado = encrypt(SEGREDO)
-        self.assertTrue(is_encrypted(cifrado))
-        self.assertEqual(decrypt(cifrado), SEGREDO)
+    def test_round_trip_encrypt_and_decrypt(self) -> None:
+        ciphertext = encrypt(SECRET)
+        self.assertTrue(is_encrypted(ciphertext))
+        self.assertEqual(decrypt(ciphertext), SECRET)
 
-    def test_cifras_sao_unicas_por_iv_aleatorio(self) -> None:
-        self.assertNotEqual(encrypt("mesmo"), encrypt("mesmo"))
+    def test_ciphertexts_are_unique_thanks_to_random_iv(self) -> None:
+        self.assertNotEqual(encrypt("same"), encrypt("same"))
 
-    def test_sem_chave_passthrough_e_none(self) -> None:
+    def test_without_key_passthrough_and_none(self) -> None:
         os.environ.pop("STORAGE_ENCRYPTION_KEY", None)
         self.assertIsNone(decrypt(INTEROP_NODE))
-        self.assertEqual(encrypt("claro"), "claro")
+        self.assertEqual(encrypt("plain"), "plain")
 
-    def test_valor_em_claro_passa_intacto(self) -> None:
-        self.assertEqual(decrypt("texto-claro"), "texto-claro")
-        self.assertEqual(decrypt_if_needed("texto-claro"), "texto-claro")
+    def test_plaintext_passes_through_untouched(self) -> None:
+        self.assertEqual(decrypt("plaintext"), "plaintext")
+        self.assertEqual(decrypt_if_needed("plaintext"), "plaintext")
 
-    def test_malformado_nao_levanta(self) -> None:
+    def test_malformed_input_does_not_raise(self) -> None:
         self.assertIsNone(decrypt("enc:v1:aa:bb"))
         self.assertEqual(decrypt_if_needed("enc:v1:aa:bb"), "enc:v1:aa:bb")
 
-    def test_tag_adulterada_recusa(self) -> None:
-        adulterado = INTEROP_NODE[:-1] + ("0" if INTEROP_NODE[-1] != "0" else "1")
-        self.assertIsNone(decrypt(adulterado))
+    def test_tampered_tag_is_refused(self) -> None:
+        tampered = INTEROP_NODE[:-1] + ("0" if INTEROP_NODE[-1] != "0" else "1")
+        self.assertIsNone(decrypt(tampered))
 
 
-class SemBibliotecaTest(unittest.TestCase):
-    """Sem a pycryptodome o modulo degrada para o comportamento anterior."""
+class WithoutCryptoLibraryTest(unittest.TestCase):
+    """Without pycryptodome the module falls back to the previous behavior."""
 
     def setUp(self) -> None:
-        os.environ["STORAGE_ENCRYPTION_KEY"] = CHAVE
+        os.environ["STORAGE_ENCRYPTION_KEY"] = KEY
 
     def tearDown(self) -> None:
         os.environ.pop("STORAGE_ENCRYPTION_KEY", None)
 
-    def test_decifrar_devolve_none_e_o_atalho_devolve_o_original(self) -> None:
+    def test_decrypt_returns_none_and_helper_returns_original(self) -> None:
         with unittest.mock.patch("omni_rtksync.gateway._aes", return_value=None):
             self.assertIsNone(decrypt(INTEROP_NODE))
             self.assertEqual(decrypt_if_needed(INTEROP_NODE), INTEROP_NODE)
 
-    def test_cifrar_faz_passthrough(self) -> None:
+    def test_encrypt_passes_through(self) -> None:
         with unittest.mock.patch("omni_rtksync.gateway._aes", return_value=None):
-            self.assertEqual(encrypt("claro"), "claro")
+            self.assertEqual(encrypt("plain"), "plain")
 
 
-@unittest.skipUnless(COM_AES, "pycryptodome nao instalada")
-class IntegracaoComOBancoDoGatewayTest(unittest.TestCase):
-    """Leitura decifra e escrita re-cifra, contra um SQLite real."""
+@unittest.skipUnless(WITH_AES, "pycryptodome not installed")
+class GatewayDatabaseIntegrationTest(unittest.TestCase):
+    """Reading decrypts and writing re-encrypts, against a real SQLite."""
 
     def setUp(self) -> None:
         self.dir = tempfile.TemporaryDirectory()
         self.db = os.path.join(self.dir.name, "storage.sqlite")
-        with sqlite3.connect(self.db) as conn:
+        with closing(sqlite3.connect(self.db)) as conn, conn:
             conn.execute(
                 "CREATE TABLE provider_connections (id TEXT PRIMARY KEY, provider TEXT, name TEXT, "
                 "access_token TEXT, refresh_token TEXT, api_key TEXT, expires_at TEXT, "
@@ -97,44 +99,44 @@ class IntegracaoComOBancoDoGatewayTest(unittest.TestCase):
             )
             conn.execute(
                 "INSERT INTO provider_connections VALUES (?,?,?,?,?,?,?,?,?,?)",
-                ("c1", "antigravity", "Conta", INTEROP_NODE, None, None,
+                ("c1", "antigravity", "Account", INTEROP_NODE, None, None,
                  "2030-01-01T00:00:00Z", "active", "2026-01-01", "2026-01-01"),
             )
-        os.environ["STORAGE_ENCRYPTION_KEY"] = CHAVE
+        os.environ["STORAGE_ENCRYPTION_KEY"] = KEY
 
     def tearDown(self) -> None:
         os.environ.pop("STORAGE_ENCRYPTION_KEY", None)
         self.dir.cleanup()
 
-    def test_a_leitura_entrega_o_valor_decifrado(self) -> None:
-        (conexao,) = gateway.get_all_connections(self.db)
-        self.assertEqual(conexao["accessToken"], SEGREDO)
+    def test_reading_returns_the_decrypted_value(self) -> None:
+        (connection,) = gateway.get_all_connections(self.db)
+        self.assertEqual(connection["accessToken"], SECRET)
 
-    def test_sem_a_chave_a_leitura_devolve_o_cifrado_intacto(self) -> None:
+    def test_without_key_reading_returns_ciphertext_untouched(self) -> None:
         os.environ.pop("STORAGE_ENCRYPTION_KEY", None)
-        (conexao,) = gateway.get_all_connections(self.db)
-        self.assertEqual(conexao["accessToken"], INTEROP_NODE)
+        (connection,) = gateway.get_all_connections(self.db)
+        self.assertEqual(connection["accessToken"], INTEROP_NODE)
 
-    def test_a_escrita_regrava_cifrada_e_a_leitura_fecha_o_ciclo(self) -> None:
-        gateway.update_connection(self.db, "c1", "novo-access", "novo-refresh", 1893456000000)
-        with sqlite3.connect(self.db) as conn:
-            bruto_a, bruto_r = conn.execute(
+    def test_write_re_encrypts_and_read_completes_the_round_trip(self) -> None:
+        gateway.update_connection(self.db, "c1", "new-access", "new-refresh", 1893456000000)
+        with closing(sqlite3.connect(self.db)) as conn, conn:
+            raw_access, raw_refresh = conn.execute(
                 "SELECT access_token, refresh_token FROM provider_connections WHERE id='c1'"
             ).fetchone()
-        self.assertTrue(is_encrypted(bruto_a) and is_encrypted(bruto_r))
-        self.assertNotIn("novo-access", bruto_a)
-        (conexao,) = gateway.get_all_connections(self.db)
-        self.assertEqual(conexao["accessToken"], "novo-access")
-        self.assertEqual(conexao["refreshToken"], "novo-refresh")
+        self.assertTrue(is_encrypted(raw_access) and is_encrypted(raw_refresh))
+        self.assertNotIn("new-access", raw_access)
+        (connection,) = gateway.get_all_connections(self.db)
+        self.assertEqual(connection["accessToken"], "new-access")
+        self.assertEqual(connection["refreshToken"], "new-refresh")
 
-    def test_a_escrita_preserva_o_cifrado_quando_a_chave_nao_confere(self) -> None:
-        for chave in ("", "outra-chave"):
-            with self.subTest(chave_configurada=bool(chave)):
-                os.environ["STORAGE_ENCRYPTION_KEY"] = chave
+    def test_write_keeps_ciphertext_when_key_does_not_match(self) -> None:
+        for key in ("", "other-key"):
+            with self.subTest(configured_key=bool(key)):
+                os.environ["STORAGE_ENCRYPTION_KEY"] = key
                 self.assertFalse(
-                    gateway.update_connection(self.db, "c1", "novo", "refresh", 1893456000000)
+                    gateway.update_connection(self.db, "c1", "new", "refresh", 1893456000000)
                 )
-                with sqlite3.connect(self.db) as conn:
+                with closing(sqlite3.connect(self.db)) as conn, conn:
                     saved = conn.execute(
                         "SELECT access_token, refresh_token FROM provider_connections WHERE id='c1'"
                     ).fetchone()

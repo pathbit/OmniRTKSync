@@ -5,6 +5,7 @@ import os
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from unittest.mock import patch
 
 from omni_rtksync.cli import print_status
@@ -16,7 +17,7 @@ class StatusMarkers(unittest.TestCase):
         handle, db = tempfile.mkstemp(suffix=".sqlite")
         os.close(handle)
         self.addCleanup(os.unlink, db)
-        with sqlite3.connect(db) as conn:
+        with closing(sqlite3.connect(db)) as conn, conn:
             conn.execute("CREATE TABLE provider_connections (id TEXT PRIMARY KEY, provider TEXT, name TEXT, "
                          "access_token TEXT, refresh_token TEXT, api_key TEXT, expires_at TEXT, "
                          "test_status TEXT, created_at TEXT, updated_at TEXT)")

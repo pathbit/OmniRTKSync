@@ -1,4 +1,4 @@
-"""Testes de diagnóstico do gateway OmniRoute e endpoint de teste."""
+"""Diagnostic tests for the OmniRoute gateway and the test endpoint."""
 
 import base64
 import json
@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 import urllib.request
 import unittest
+from contextlib import closing
 from unittest.mock import patch, MagicMock
 
 from omni_rtksync.config import Settings
@@ -18,7 +19,7 @@ class TestOmniGatewayDiag(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp_dir = tempfile.TemporaryDirectory()
         cls.db_path = os.path.join(cls.tmp_dir.name, "storage.sqlite")
-        with sqlite3.connect(cls.db_path) as conn:
+        with closing(sqlite3.connect(cls.db_path)) as conn, conn:
             conn.execute("CREATE TABLE provider_connections (id TEXT PRIMARY KEY, provider TEXT, name TEXT, access_token TEXT, refresh_token TEXT, expires_at INTEGER, test_status TEXT, created_at TEXT, updated_at TEXT)")
             conn.execute("CREATE TABLE model_combos (id TEXT PRIMARY KEY, name TEXT, models TEXT, created_at TEXT, updated_at TEXT)")
 

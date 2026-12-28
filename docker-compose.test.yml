@@ -1,13 +1,13 @@
-# Stack de teste isolada: gateway real + este sincronizador.
+# Isolated test stack: real gateway + this synchronizer.
 #
-# Nome de projeto, nomes de container e portas proprios, para conviver com
-# qualquer outra stack na mesma maquina. Tudo preso em 127.0.0.1 -- o painel le
-# credencial, e nada disso vai para a rede.
+# Its own project name, container names and ports, so it can live alongside any
+# other stack on the same machine. Everything is held to 127.0.0.1 -- the
+# dashboard reads credentials, and none of this goes to the network.
 #
 #   docker compose -f docker-compose.test.yml up -d
 #   docker compose -f docker-compose.test.yml down -v
 #
-# Nao depende de nenhuma stack de artigo: e uma stack do proprio repositorio.
+# It depends on no article stack: it is a stack of the repository itself.
 
 name: omnirtksync-test
 
@@ -26,10 +26,10 @@ services:
       - PORT=20128
       - HOSTNAME=0.0.0.0
       - NODE_ENV=production
-      # Obrigatorias e sem valor padrao: um default publicado em arquivo de
-      # exemplo vira a credencial real de quem so copiou e colou.
-      - INITIAL_PASSWORD=${INITIAL_PASSWORD:?defina INITIAL_PASSWORD no .env}
-      - JWT_SECRET=${JWT_SECRET:?defina JWT_SECRET no .env (openssl rand -hex 32)}
+      # Required and with no default: a default published in an example file becomes
+      # the real credential of whoever just copied and pasted it.
+      - INITIAL_PASSWORD=${INITIAL_PASSWORD:?set INITIAL_PASSWORD in .env}
+      - JWT_SECRET=${JWT_SECRET:?set JWT_SECRET in .env (openssl rand -hex 32)}
       - STORAGE_ENCRYPTION_KEY=${STORAGE_ENCRYPTION_KEY:-}
       # A port bound to 127.0.0.1 still answers the containers on this machine,
       # so inference asks for a key here too.
@@ -44,7 +44,7 @@ services:
       interval: 10s
       timeout: 5s
       retries: 20
-      # O primeiro boot roda migracoes e cria o banco.
+      # The first boot runs migrations and creates the database.
       start_period: 45s
 
   omnirtk-test-sync:
@@ -61,7 +61,7 @@ services:
       - omnirtksync-test-net
     restart: unless-stopped
     ports:
-      # Porta interna 9090 nos tres sincronizadores; publicada em 19092 aqui.
+      # Internal port 9090 in all three synchronizers; published on 19092 here.
       - "127.0.0.1:19092:9090"
     environment:
       - DATA_DIR=/app/data
@@ -81,7 +81,7 @@ services:
       - CRON_ENABLED=1
       - LOG_DIR=/app/data/logs
       - LOG_LEVEL=INFO
-      # Desligada na stack de teste: o CI nao deve sair para a internet.
+      # Disabled in the test stack: CI must not reach out to the internet.
       - CREDENTIAL_CHECK_ENABLED=0
     volumes:
       - gateway_data:/app/data
@@ -107,6 +107,6 @@ volumes:
 networks:
   omnirtksync-test-net:
     name: omnirtksync-test-net
-    # Rede propria tambem na stack de teste. Sem esta secao o compose sobe em
-    # `omnirtksync-test_default`, a rede implicita onde duas stacks do mesmo
-    # daemon resolvem o mesmo nome curto.
+    # The test stack has its own network too. Without this section compose comes up
+    # on `omnirtksync-test_default`, the implicit network where two stacks on the
+    # same daemon resolve the same short name.

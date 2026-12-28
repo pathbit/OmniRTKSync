@@ -1,5 +1,7 @@
 # Upstream Fixes
 
+English | [Português (Brasil)](Upstream-Fixes-pt-BR.md) | [Español](Upstream-Fixes-es.md)
+
 Some of what this synchronizer works around are bugs in the gateways themselves. Where that is
 the case, the fix belongs upstream — a workaround in a sidecar helps only the people running the
 sidecar.
@@ -83,28 +85,8 @@ empty or holds the same number. A renewal writes both columns with the same inst
 
 ## What we fixed on our side
 
-This project was itself writing `expires_at` as a numeric epoch in text (`str(expires_at_ms)`)
-and `test_status = 'ok'` — a value OmniRoute does not recognise as healthy. Both are fixed; it now
-writes ISO-8601 and `'active'`, the gateway's native formats. It also no longer undoes what the
-gateway decided: `'active'` is not written over `banned`, `expired`, `deactivated` or
+OmniRTKSync used to write `expires_at` as a numeric string and `test_status = 'ok'`, which
+OmniRoute does not treat as healthy; it now writes ISO 8601 and `'active'`. It also respects
+what the gateway decided: `'active'` is not written over `banned`, `expired`, `deactivated` or
 `credits_exhausted`, nor while a rate limit is running, and a token the gateway rotated during
 the cycle is not overwritten.
-
-That is the loop worth naming: the sidecar wrote a shape the gateway could not read, so the
-gateway stopped refreshing, so the sidecar had to do all the refreshing. Fixing one side without
-the other would have left it half-broken.
-
----
-
-## A note on the README claim
-
-An earlier version of the sibling project's README stated that 9Router writing `expiresAt` as an ISO
-string "breaks internal numeric validations, producing false HTTP 503 errors".
-
-Reading the upstream source does not support that. 9Router consistently parses `expiresAt` with
-`new Date(...)`, which handles ISO correctly, and no 503 path is tied to credential expiry. The
-real defect is the opposite shape — a numeric epoch the parser rejects — which is what
-[#3997](https://github.com/decolua/9router/pull/3997) fixes.
-
-The normalization these synchronizers perform is still useful: it is what keeps the stored value
-in a shape every reader on both sides handles.

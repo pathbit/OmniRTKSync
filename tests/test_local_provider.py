@@ -83,16 +83,16 @@ class TestModelDiscovery(unittest.TestCase):
 class TestAKeyWithALineBreak(unittest.TestCase):
     def test_it_is_not_sent_and_the_error_does_not_quote_it(self):
         """The HTTP client refuses the header and quotes the whole value: that went to the log and the page."""
-        for chave in ("sk-SEGREDO-DA-INSTANCIA\n", "sk-SEGREDO\r\n-DA-INSTANCIA"):
-            with self.subTest(chave=chave):
+        for key in ("sk-SECRET-OF-THE-INSTANCE\n", "sk-SECRET\r\n-OF-THE-INSTANCE"):
+            with self.subTest(key=key):
                 with unittest.mock.patch(
                     "omni_rtksync.gateway.urllib.request.urlopen",
                     side_effect=AssertionError("nothing may leave with this key"),
                 ) as urlopen:
-                    models, error = LocalProvider().discover_models("http://127.0.0.1:11434/v1", chave)
+                    models, error = LocalProvider().discover_models("http://127.0.0.1:11434/v1", key)
                 self.assertEqual(models, [])
                 self.assertIn("line break", error)
-                self.assertNotIn("SEGREDO", error)
+                self.assertNotIn("SECRET", error)
                 urlopen.assert_not_called()
 
 
@@ -148,8 +148,8 @@ class TestCheckAndRefresh(unittest.TestCase):
     def test_reachable_instance_records_its_models(self):
         with unittest.mock.patch.object(LocalProvider, "discover_models", return_value=(["llama3.2:3b"], "")):
             renewed, data, messages = self.provider.check_and_refresh(self.conn)
-        # Sondagem local nao conta como renovacao de credencial; o que prova que
-        # funcionou e o dicionario devolvido para gravacao.
+        # A local probe does not count as a credential refresh; what proves that it
+        # worked is the dictionary returned to be written.
         self.assertFalse(renewed)
         self.assertIsNotNone(data)
         self.assertEqual(data["discoveredModels"], ["llama3.2:3b"])

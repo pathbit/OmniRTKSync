@@ -1,4 +1,4 @@
-"""Testes unitários para o CronScheduler do OmniRTKSync."""
+"""Unit tests for the OmniRTKSync CronScheduler."""
 
 import time
 import unittest

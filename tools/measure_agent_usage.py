@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
-"""Mede o perfil de consumo real de um agente a partir do historico do Claude Code.
+"""Measures an agent's real consumption profile from the Claude Code history.
 
-Le APENAS os campos numericos de `usage`, o `message.id` e o `timestamp`.
-Nenhum conteudo de conversa e lido, agregado ou impresso.
+Reads ONLY the numeric `usage` fields, `message.id` and `timestamp`. No
+conversation content is read, aggregated or printed.
 
-Cuidado que muda o resultado: uma unica resposta da API costuma ser gravada em
-VARIAS linhas `type: "assistant"` (texto + cada bloco de ferramenta), todas com
-o mesmo `message.id` e o mesmo objeto `usage`. Contar linhas infla requisicoes e
-tokens em ~2x. Aqui cada `message.id` conta uma vez, e o fator de inflacao e
-impresso no final, medido -- nao estimado.
+A caveat that changes the result: a single API response is usually written as
+SEVERAL `type: "assistant"` lines (text + each tool block), all with the same
+`message.id` and the same `usage` object. Counting lines inflates requests and
+tokens by ~2x. Here each `message.id` counts once, and the inflation factor is
+printed at the end, measured -- not estimated.
 
-REPRODUTIBILIDADE. O historico e um corpus VIVO: ele cresce a cada sessao, entao
-rodar sem corte hoje e amanha da numeros diferentes, e nenhum dos dois esta
-errado. Para publicar um numero que outra pessoa consiga conferir, use
-`--until`: os arquivos de sessao sao append-only, logo o recorte ate um instante
-passado nao muda mais (a nao ser que alguem apague sessoes antigas do disco).
+REPRODUCIBILITY. The history is a LIVING corpus: it grows with every session, so
+running without a cutoff today and tomorrow gives different numbers, and neither
+is wrong. To publish a number someone else can check, use `--until`: session
+files are append-only, so the cut up to a past instant no longer changes (unless
+someone deletes old sessions from disk).
 
     ./.venv/bin/python tools/measure_agent_usage.py --until 2026-09-13T00:00:00Z
 
-Sem `--until` o script le o historico inteiro, que e o que voce quer quando esta
-medindo a SUA maquina para dimensionar o SEU time.
+Without `--until` the script reads the whole history, which is what you want when
+you are measuring YOUR machine to size YOUR team.
 """
 
 import argparse
@@ -30,13 +30,13 @@ import statistics
 from datetime import datetime, timedelta, timezone
 
 HISTORY_ROOT = os.path.expanduser("~/.claude/projects")
-IDLE_GAP = timedelta(minutes=20)   # lacuna que encerra uma "hora ativa"
-MIN_TURNS_PER_SESSION = 10         # sessao curta demais nao diz nada sobre ritmo
+IDLE_GAP = timedelta(minutes=20)   # gap that ends an "active hour"
+MIN_TURNS_PER_SESSION = 10         # a session that is too short says nothing about pace
 MIN_ACTIVE_SECONDS = 300
 
 
 def parse_instant(text):
-    """Le um instante ISO-8601 e devolve sempre com fuso, para poder comparar."""
+    """Reads an ISO-8601 instant and returns it zone-aware, so it can be compared."""
     moment = datetime.fromisoformat(str(text).replace("Z", "+00:00"))
     if moment.tzinfo is None:
         moment = moment.replace(tzinfo=timezone.utc)
@@ -44,11 +44,11 @@ def parse_instant(text):
 
 
 def read_session(path, until=None, tally=None):
-    """Devolve os turnos unicos de um arquivo de sessao, ordenados no tempo.
+    """Returns the unique turns of a session file, ordered in time.
 
-    `tally` acumula, sobre TODOS os arquivos e antes de qualquer filtro de
-    sessao, o numero de linhas de resposta e o numero de `message.id` distintos:
-    e a razao entre esses dois que mede a inflacao de contar linha por linha.
+    `tally` accumulates, over ALL files and before any session filter, the number of
+    response lines and the number of distinct `message.id` values: the ratio between
+    the two measures the inflation from counting line by line.
     """
     turns = {}
     try:
@@ -76,13 +76,13 @@ def read_session(path, until=None, tally=None):
                     when = parse_instant(record.get("timestamp"))
                 except Exception:
                     continue
-                # O corte vale por TURNO, nao por arquivo: uma sessao que comecou
-                # antes e continuou depois entra so com a parte anterior ao corte.
+                # The cutoff applies per TURN, not per file: a session that started
+                # before it and went on after counts only with the part before the cutoff.
                 if until is not None and when >= until:
                     continue
-                # Deduplicacao: uma resposta da API = um message.id, nao uma linha.
-                # Entre as linhas que repetem o id, fica a de maior contagem: as
-                # primeiras podem trazer `output_tokens` ainda parcial.
+                # Deduplication: one API response = one message.id, not one line.
+                # Among the lines that repeat the id, the one with the largest count stays: the
+                # first ones may carry a still partial `output_tokens`.
                 message_id = message.get("id") or f"{path}:{when.isoformat()}"
                 if tally is not None:
                     tally["lines"] += 1
@@ -97,7 +97,7 @@ def read_session(path, until=None, tally=None):
 
 
 def active_seconds(turns):
-    """Tempo em que o agente esteve de fato requisitando, ignorando pausas longas."""
+    """Time the agent was actually sending requests, ignoring long pauses."""
     total = 0.0
     for previous, current in zip(turns, turns[1:]):
         delta = current[0] - previous[0]
@@ -118,8 +118,8 @@ parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 parser.add_argument(
     "--until",
     metavar="ISO",
-    help="Ignora turnos a partir deste instante ISO-8601 (ex.: 2026-09-13T00:00:00Z). "
-         "E o que torna a medicao reproduzivel: o historico so cresce para a frente.",
+    help="Ignores turns from this ISO-8601 instant on (e.g. 2026-09-13T00:00:00Z). "
+         "It is what makes the measurement reproducible: history only grows forward.",
 )
 args = parser.parse_args()
 cutoff = parse_instant(args.until) if args.until else None
@@ -148,28 +148,28 @@ for session_path in glob.glob(os.path.join(HISTORY_ROOT, "**", "*.jsonl"), recur
     grand_cached += sum(t[3] for t in turns)
     grand_turns += count
 
-# Imprime o caminho SEM expandir o `~`: a saida deste script vai colada para
-# dentro da wiki, e caminho de home carrega o nome de usuario da maquina.
-print("historico lido                             : ~/.claude/projects/**/*.jsonl")
-print(f"corte (--until)                            : {args.until or 'nenhum -- corpus vivo, nao reproduz'}")
-print(f"sessoes analisadas                         : {len(request_rates)}")
-print(f"turnos unicos (dedup por message.id)        : {grand_turns}")
-print(f"T_in  entrada que conta p/ ITPM  mediana    : {statistics.median(billable_input):.0f}")
-print(f"T_in  entrada que conta p/ ITPM  p90        : {percentile(billable_input, 0.90):.0f}")
-print(f"T_out saida                      mediana    : {statistics.median(output_tokens):.0f}")
-print(f"T_out saida                      p90        : {percentile(output_tokens, 0.90):.0f}")
-print(f"T_cache leitura de cache         mediana    : {statistics.median(cached_input):.0f}")
-print(f"T_tot entrada total (conta+cache) mediana   : {statistics.median(total_input):.0f}")
-print(f"T_tot entrada total (conta+cache) p90       : {percentile(total_input, 0.90):.0f}")
-print(f"R_h   requisicoes por hora ativa mediana    : {statistics.median(request_rates):.0f}")
-print(f"R_h   requisicoes por hora ativa p90        : {percentile(request_rates, 0.90):.0f}")
+# Prints the path WITHOUT expanding `~`: this script's output is pasted into
+# the wiki, and a home path carries the machine's username.
+print("history read                                : ~/.claude/projects/**/*.jsonl")
+print(f"cutoff (--until)                            : {args.until or 'none -- living corpus, not reproducible'}")
+print(f"sessions analyzed                           : {len(request_rates)}")
+print(f"unique turns (dedup by message.id)          : {grand_turns}")
+print(f"T_in  input counted for ITPM     median     : {statistics.median(billable_input):.0f}")
+print(f"T_in  input counted for ITPM     p90        : {percentile(billable_input, 0.90):.0f}")
+print(f"T_out output                     median     : {statistics.median(output_tokens):.0f}")
+print(f"T_out output                     p90        : {percentile(output_tokens, 0.90):.0f}")
+print(f"T_cache cache read               median     : {statistics.median(cached_input):.0f}")
+print(f"T_tot total input (counted+cache) median    : {statistics.median(total_input):.0f}")
+print(f"T_tot total input (counted+cache) p90       : {percentile(total_input, 0.90):.0f}")
+print(f"R_h   requests per active hour   median     : {statistics.median(request_rates):.0f}")
+print(f"R_h   requests per active hour   p90        : {percentile(request_rates, 0.90):.0f}")
 total_all = grand_billable + grand_output + grand_cached
-print(f"fracao de leitura de cache no total         : {grand_cached / total_all * 100:.1f}%")
-print(f"razao entrada total / entrada que conta     : "
+print(f"cache read share of total                   : {grand_cached / total_all * 100:.1f}%")
+print(f"total input / counted input ratio           : "
       f"{statistics.median(total_input) / statistics.median(billable_input):.1f}x")
 
-# Concorrencia: quantas sessoes se sobrepoem no tempo. Numa maquina de um unico
-# operador isto mede paralelismo de subagentes, nao concorrencia de time.
+# Concurrency: how many sessions overlap in time. On a single-operator machine
+# this measures subagent parallelism, not team concurrency.
 events = []
 for start, end in session_spans:
     events.append((start, 1))
@@ -179,13 +179,14 @@ open_sessions = peak = 0
 for _, delta in events:
     open_sessions += delta
     peak = max(peak, open_sessions)
-print(f"pico de sessoes simultaneas                 : {peak}")
+print(f"peak concurrent sessions                    : {peak}")
 
-# Inflacao de contar linha em vez de resposta. Contado sobre TODOS os arquivos,
-# antes dos filtros de sessao: e o fator que erra por dois quem le o historico
-# sem deduplicar. Aqui ele deixa de ser afirmacao e passa a ser saida de script.
+# Inflation from counting lines instead of responses. Counted over ALL files,
+# before the session filters: it is the factor that puts whoever reads the
+# history without deduplicating off by two. Here it stops being a claim and
+# becomes script output.
 distinct_ids = len(tally["ids"])
 inflation = tally["lines"] / distinct_ids if distinct_ids else float("nan")
-print(f"linhas de resposta (com usage)              : {tally['lines']}")
-print(f"message.id distintos                        : {distinct_ids}")
-print(f"inflacao de contar linha e nao resposta     : {inflation:.2f}x")
+print(f"response lines (with usage)                 : {tally['lines']}")
+print(f"distinct message.id                         : {distinct_ids}")
+print(f"inflation from counting lines, not responses: {inflation:.2f}x")
