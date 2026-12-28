@@ -83,7 +83,7 @@ class TestModelDiscovery(unittest.TestCase):
 class TestAKeyWithALineBreak(unittest.TestCase):
     def test_it_is_not_sent_and_the_error_does_not_quote_it(self):
         """The HTTP client refuses the header and quotes the whole value: that went to the log and the page."""
-        for key in ("sk-SEGREDO-DA-INSTANCIA\n", "sk-SEGREDO\r\n-DA-INSTANCIA"):
+        for key in ("sk-SECRET-OF-THE-INSTANCE\n", "sk-SECRET\r\n-OF-THE-INSTANCE"):
             with self.subTest(key=key):
                 with unittest.mock.patch(
                     "omni_rtksync.gateway.urllib.request.urlopen",
@@ -92,7 +92,7 @@ class TestAKeyWithALineBreak(unittest.TestCase):
                     models, error = LocalProvider().discover_models("http://127.0.0.1:11434/v1", key)
                 self.assertEqual(models, [])
                 self.assertIn("line break", error)
-                self.assertNotIn("SEGREDO", error)
+                self.assertNotIn("SECRET", error)
                 urlopen.assert_not_called()
 
 

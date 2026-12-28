@@ -86,7 +86,7 @@ class TestOmniDiscovery(unittest.TestCase):
         # is never stored, and what comes back from here is what the probe tests
         # (tests/test_encryption_key.py).
         self.assertEqual(data["apiKey"], "old_api")
-        self.assertTrue([n for n in notes if "difere da gravada no gateway" in n], notes)
+        self.assertTrue([n for n in notes if "differs from the one stored in the gateway" in n], notes)
 
         # 4. Local Provider
         lp = LocalProvider()

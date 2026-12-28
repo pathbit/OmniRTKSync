@@ -32,7 +32,7 @@ def get_or_build_image(client, image_name: str) -> str:
         image, _ = client.images.build(path=ROOT, tag=image_name, rm=True)
         return image_name
 
-    raise RuntimeError(f"Imagem {image_name} não encontrada e Dockerfile não localizado em {ROOT}")
+    raise RuntimeError(f"Image {image_name} not found and no Dockerfile in {ROOT}")
 
 
 class TestOmniRTKSyncContainer(unittest.TestCase):
@@ -78,7 +78,7 @@ class TestOmniRTKSyncContainer(unittest.TestCase):
                 except Exception as e:
                     last_error = e
 
-            self.assertTrue(connected, f"Não foi possível conectar ao dashboard web na porta {port}: {last_error}")
+            self.assertTrue(connected, f"Could not connect to the web dashboard on port {port}: {last_error}")
 
             # 2. Checks the response of the /login endpoint
             with urllib.request.urlopen(url_login, timeout=5) as resp:
@@ -106,12 +106,12 @@ class TestOmniRTKSyncContainer(unittest.TestCase):
             self.assertEqual(server_header, "OmniRTKSync")
             self.assertTrue(
                 "OK" in healthz_body or "DATABASE_NOT_READY" in healthz_body or "GATEWAY_SERVICE_UNREACHABLE" in healthz_body,
-                f"Corpo inesperado do healthz: {healthz_body}",
+                f"Unexpected healthz body: {healthz_body}",
             )
 
             # 4. Checks that the CLI runs inside the container
             exit_code, output = container.exec(["omnirtksync", "--help"])
-            self.assertEqual(exit_code, 0, f"Comando omnirtksync --help falhou com código {exit_code}: {output}")
+            self.assertEqual(exit_code, 0, f"Command omnirtksync --help failed with code {exit_code}: {output}")
             output_text = output.decode("utf-8")
             self.assertIn("omnirtksync", output_text.lower())
             self.assertIn("--daemon", output_text)

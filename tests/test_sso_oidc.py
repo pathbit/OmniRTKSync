@@ -48,12 +48,12 @@ from omni_rtksync.config import Settings
 from omni_rtksync.prefs import resolve_prefs_path
 from omni_rtksync.web import start_web_server
 
-ISSUER = "https://idp.exemplo.com"
-CLIENT_ID = "cliente-do-painel"
-CLIENT_SECRET = "segredo-que-nunca-aparece-na-tela"
-LOCAL_PASSWORD = "Senha-Local-1!"
-EMAIL = "operador@empresa.com"
-SUB = "sub-do-operador-123"
+ISSUER = "https://idp.example.com"
+CLIENT_ID = "dashboard-client"
+CLIENT_SECRET = "secret-that-never-shows-on-the-screen"
+LOCAL_PASSWORD = "Local-Pass-1!"
+EMAIL = "operator@company.com"
+SUB = "operator-sub-123"
 
 DISCOVERY_DOCUMENT = {
     "issuer": ISSUER,
@@ -76,7 +76,7 @@ def fake_id_token(payload: Dict[str, Any]) -> str:
     this test breaks and the decision goes back on the table, which is the right
     behavior.
     """
-    return f"{segment({'alg': 'RS256'})}.{segment(payload)}.assinatura-nao-verificada"
+    return f"{segment({'alg': 'RS256'})}.{segment(payload)}.signature-not-verified"
 
 
 class FakeProviderServer:
@@ -126,21 +126,21 @@ class FakeProviderServer:
             code = (fields.get("code") or [""])[0]
             if code in self.exchanged_codes:
                 # A real provider invalidates the code on the first exchange.
-                raise RuntimeError("code ja trocado")
+                raise RuntimeError("code already exchanged")
             self.exchanged_codes.append(code)
             # Checks PKCE the way the provider would: the verifier has to match the challenge
             # sent on the way there.
             verifier = (fields.get("code_verifier") or [""])[0]
             if not verifier:
-                raise RuntimeError("sem code_verifier")
+                raise RuntimeError("no code_verifier")
             return {
-                "access_token": "token-de-acesso",
+                "access_token": "access-token",
                 "token_type": "Bearer",
                 "id_token": fake_id_token(self.payload()),
             }
         if url == self.document["userinfo_endpoint"]:
             return self.userinfo()
-        raise AssertionError(f"o painel chamou uma URL inesperada: {url}")
+        raise AssertionError(f"the dashboard called an unexpected URL: {url}")
 
 
 class FakeHttpResponse:
@@ -262,7 +262,7 @@ class SSOBase(unittest.TestCase):
             "oidc_issuer": ISSUER,
             "oidc_client_id": CLIENT_ID,
             "oidc_scopes": "openid email profile",
-            "allowed_domains": "empresa.com",
+            "allowed_domains": "company.com",
             "allowed_emails": "",
         }
         fields.update(changes)
@@ -298,7 +298,7 @@ class SSOBase(unittest.TestCase):
         for cookie in response.cookies():
             if cookie.startswith("omnirtksync_session="):
                 return cookie.split(";", 1)[0]
-        self.fail("o formulário não emitiu cookie de sessão")
+        self.fail("the form did not issue a session cookie")
 
     # -- the flow, in two halves ------------------------------------------
 
@@ -314,9 +314,9 @@ class SSOBase(unittest.TestCase):
         for cookie in response.cookies():
             if cookie.startswith("omnirtksync_sso_state="):
                 return state, cookie.split(";", 1)[0]
-        self.fail("a ida não gravou o cookie de estado")
+        self.fail("the way there did not write the state cookie")
 
-    def return_call(self, state, cookie, code="codigo-do-provedor", extras=None, host=None):
+    def return_call(self, state, cookie, code="provider-code", extras=None, host=None):
         query = {"state": state, "code": code}
         query.update(extras or {})
         headers = self.as_browser({"Cookie": cookie})
@@ -335,14 +335,14 @@ class SSOBase(unittest.TestCase):
         self.assertEqual(response.status, 200, response.body[:300])
         self.assertTrue(
             any(c.startswith("omnirtksync_session=") for c in response.cookies()),
-            "o callback tinha de emitir o cookie de sessão",
+            "the callback had to issue the session cookie",
         )
 
     def assertNotSignedIn(self, response: FakeHttpResponse):
         self.assertEqual(response.status, 200, response.body[:300])
         self.assertFalse(
             any(c.startswith("omnirtksync_session=") for c in response.cookies()),
-            "uma entrada recusada não pode emitir sessão",
+            "a refused input cannot issue a session",
         )
 
 
@@ -356,7 +356,7 @@ class TestOutboundToProvider(SSOBase):
         params = parse_qs(urlparse(self.start_login().header("Location")).query)
         self.assertEqual(params["code_challenge_method"], ["S256"])
         self.assertTrue(params["code_challenge"][0])
-        self.assertNotIn("=", params["code_challenge"][0], "base64url do PKCE é sem padding")
+        self.assertNotIn("=", params["code_challenge"][0], "PKCE base64url has no padding")
 
     def test_challenge_is_sha256_of_verifier(self):
         """If the challenge does not derive from the verifier, PKCE is decoration."""
@@ -388,18 +388,18 @@ class TestOutboundToProvider(SSOBase):
         """Deriving the return URL from the `Host` header is an open redirect_uri."""
         outbound = self.request_page(
             "GET", "/sso/oidc/start",
-            headers=self.as_browser({"Host": "atacante"}),
+            headers=self.as_browser({"Host": "attacker"}),
         )
         params = parse_qs(urlparse(outbound.header("Location")).query)
         self.assertEqual(params["redirect_uri"], [self.panel_url + "/sso/oidc/callback"])
-        self.assertNotIn("atacante", outbound.header("Location"))
+        self.assertNotIn("attacker", outbound.header("Location"))
 
     def test_sso_button_appears_without_replacing_the_form(self):
         """SSO is a second door. The first one does not leave the screen in any configuration."""
         page = self.request_page("GET", "/login", headers=self.as_browser()).body
         self.assertIn('href="/sso/oidc/start"', page)
-        self.assertIn('name="password"', page, "o formulário local não pode desaparecer")
-        self.assertIn("idp.exemplo.com", page)
+        self.assertIn('name="password"', page, "the local form cannot disappear")
+        self.assertIn("idp.example.com", page)
 
     def test_button_is_a_link_never_a_form(self):
         """The CSP declares `form-action 'self'`: a <form> to the outside would be blocked."""
@@ -407,7 +407,7 @@ class TestOutboundToProvider(SSOBase):
         self.assertNotIn('action="/sso/oidc/start"', page)
 
     def test_provider_outage_does_not_lock_the_local_form(self):
-        self.provider.discovery_error = OSError("o provedor nao respondeu")
+        self.provider.discovery_error = OSError("the provider did not answer")
         page = self.request_page("GET", "/login", headers=self.as_browser())
         self.assertEqual(page.status, 200)
         self.assertNotIn('href="/sso/oidc/start"', page.body)
@@ -454,13 +454,13 @@ class TestProviderReturn(SSOBase):
             c for c in response.cookies()
             if c.startswith("omnirtksync_sso_state=") and "Max-Age=0" in c
         ]
-        self.assertTrue(cleared, "o cookie de estado tem de morrer no pouso")
+        self.assertTrue(cleared, "the state cookie has to die on the landing page")
 
     def test_code_exchange_repeats_the_agreed_callback(self):
         """The `redirect_uri` of the exchange has to be the SAME as on the way there, and from the configuration."""
         outbound = self.start_login()
         state, cookie = self.outbound_state(outbound)
-        self.return_call(state, cookie, host="atacante")
+        self.return_call(state, cookie, host="attacker")
         sent = self.provider.token_requests[0]["fields"]["redirect_uri"]
         self.assertEqual(sent, [self.panel_url + "/sso/oidc/callback"])
 
@@ -473,9 +473,9 @@ class TestProviderReturn(SSOBase):
 
     def test_no_query_parameter_becomes_a_target(self):
         """`next=` used as a destination is an already authenticated open redirect."""
-        response = self.full_flow(extras={"next": "https://atacante.exemplo/"})
+        response = self.full_flow(extras={"next": "https://attacker.example/"})
         self.assertSignedIn(response)
-        self.assertNotIn("atacante.exemplo", response.body)
+        self.assertNotIn("attacker.example", response.body)
 
     def test_email_is_marked_federated(self):
         """The prefix tells apart in the log who came in through the federated door."""
@@ -510,17 +510,17 @@ class TestRefusals(SSOBase):
         # same `nonce`, which is what they would really do. That way the ONLY thing
         # between them and a session is the cookie signature -- and that is what is
         # measured.
-        self.provider.outbound_nonce = "nonce-inventado"
+        self.provider.outbound_nonce = "invented-nonce"
         payload = base64.urlsafe_b64encode(
-            f"state-inventado|nonce-inventado|verificador|{int(time.time()) + 600}".encode("utf-8")
+            f"invented-state|invented-nonce|verifier|{int(time.time()) + 600}".encode("utf-8")
         ).decode("ascii")
-        forged_cookie = f"omnirtksync_sso_state={payload}.assinatura-inventada"
-        self.assertNotSignedIn(self.return_call("state-inventado", forged_cookie))
+        forged_cookie = f"omnirtksync_sso_state={payload}.invented-signature"
+        self.assertNotSignedIn(self.return_call("invented-state", forged_cookie))
 
     def test_swapped_state_no_sign_in(self):
         outbound = self.start_login()
         _, cookie = self.outbound_state(outbound)
-        self.assertNotSignedIn(self.return_call("state-de-outra-pessoa", cookie))
+        self.assertNotSignedIn(self.return_call("someone-elses-state", cookie))
 
     def test_missing_state_no_sign_in(self):
         outbound = self.start_login()
@@ -535,17 +535,17 @@ class TestRefusals(SSOBase):
         outbound = self.start_login()
         state, cookie = self.outbound_state(outbound)
         self.assertSignedIn(self.return_call(state, cookie))
-        self.assertNotSignedIn(self.return_call(state, cookie, code="outro-codigo"))
+        self.assertNotSignedIn(self.return_call(state, cookie, code="other-code"))
 
     def test_replayed_code_no_sign_in(self):
         """A second trip with the code of the first one cannot become a second session."""
         outbound = self.start_login()
         state, cookie = self.outbound_state(outbound)
-        self.assertSignedIn(self.return_call(state, cookie, code="codigo-unico"))
+        self.assertSignedIn(self.return_call(state, cookie, code="single-code"))
         # New trip, new cookie, old code: the provider refuses the second exchange.
         outbound2 = self.start_login()
         state2, cookie2 = self.outbound_state(outbound2)
-        self.assertNotSignedIn(self.return_call(state2, cookie2, code="codigo-unico"))
+        self.assertNotSignedIn(self.return_call(state2, cookie2, code="single-code"))
 
     def test_provider_declared_error_no_sign_in(self):
         outbound = self.start_login()
@@ -560,17 +560,17 @@ class TestRefusals(SSOBase):
         self.assertNotSignedIn(self.return_call(state, cookie, code=""))
 
     def test_other_issuer_in_id_token_no_sign_in(self):
-        self.provider.payload_extra = {"iss": "https://outro-idp.exemplo.com"}
+        self.provider.payload_extra = {"iss": "https://other-idp.example.com"}
         self.assertNotSignedIn(self.full_flow())
 
     def test_audience_without_our_client_id_no_sign_in(self):
         """A legitimate token issued for ANOTHER service is not valid here."""
-        self.provider.payload_extra = {"aud": "cliente-de-outro-servico"}
+        self.provider.payload_extra = {"aud": "client-of-another-service"}
         self.assertNotSignedIn(self.full_flow())
 
     def test_many_audiences_with_foreign_azp_no_sign_in(self):
         self.provider.payload_extra = {
-            "aud": [CLIENT_ID, "outro"], "azp": "outro",
+            "aud": [CLIENT_ID, "other"], "azp": "other",
         }
         self.assertNotSignedIn(self.full_flow())
 
@@ -584,12 +584,12 @@ class TestRefusals(SSOBase):
         self.assertNotSignedIn(self.full_flow())
 
     def test_nonce_differing_from_cookie_no_sign_in(self):
-        self.provider.payload_extra = {"nonce": "nonce-de-outra-ida"}
+        self.provider.payload_extra = {"nonce": "nonce-of-another-trip"}
         self.assertNotSignedIn(self.full_flow())
 
     def test_userinfo_of_another_person_no_sign_in(self):
         """The `sub` of the two responses has to be the same (OIDC Core 5.3.2)."""
-        self.provider.userinfo_extra = {"sub": "sub-de-outra-pessoa"}
+        self.provider.userinfo_extra = {"sub": "someone-elses-sub"}
         self.assertNotSignedIn(self.full_flow())
 
     def test_unverified_email_no_sign_in(self):
@@ -598,12 +598,12 @@ class TestRefusals(SSOBase):
         self.assertNotSignedIn(self.full_flow())
 
     def test_email_outside_allowlist_no_sign_in(self):
-        self.provider.userinfo_extra = {"email": "estranho@outra-empresa.com"}
+        self.provider.userinfo_extra = {"email": "stranger@other-company.com"}
         self.assertNotSignedIn(self.full_flow())
 
     def test_exact_email_in_allowlist_signs_in_despite_domain(self):
-        self.enable_sso(allowed_domains="", allowed_emails="convidado@parceiro.com")
-        self.provider.userinfo_extra = {"email": "convidado@parceiro.com"}
+        self.enable_sso(allowed_domains="", allowed_emails="guest@partner.com")
+        self.provider.userinfo_extra = {"email": "guest@partner.com"}
         self.assertSignedIn(self.full_flow())
 
     def test_discovery_document_with_other_issuer_never_leaves(self):
@@ -614,29 +614,29 @@ class TestRefusals(SSOBase):
         the wrong house. That is why the refusal happens on the way there: the browser
         does not even leave.
         """
-        self.provider.document = dict(DISCOVERY_DOCUMENT, issuer="https://outro-idp.exemplo.com")
+        self.provider.document = dict(DISCOVERY_DOCUMENT, issuer="https://other-idp.example.com")
         outbound = self.start_login()
-        self.assertEqual(outbound.header("Location"), "", "não podia ter havido ida nenhuma")
+        self.assertEqual(outbound.header("Location"), "", "there should not have been any trip")
         self.assertEqual(outbound.status, 200)
-        self.assertIn('name="password"', outbound.body, "a recusa devolve o formulário local")
+        self.assertIn('name="password"', outbound.body, "the refusal returns the local form")
 
     def test_issuer_without_tls_off_loopback_is_refused(self):
         with self.assertRaises(sso.SSOError):
-            sso.try_discover("http://idp.exemplo.com")
+            sso.try_discover("http://idp.example.com")
 
     def test_all_refusals_say_the_same_thing(self):
         """Telling the reasons apart tells the attacker at which point they stopped."""
         bodies = []
         for setup_step in (
-            lambda: self.provider.payload_extra.update({"nonce": "errado"}),
+            lambda: self.provider.payload_extra.update({"nonce": "wrong"}),
             lambda: self.provider.userinfo_extra.update({"email_verified": False}),
-            lambda: self.provider.userinfo_extra.update({"email": "fora@outra.com"}),
+            lambda: self.provider.userinfo_extra.update({"email": "outsider@other.com"}),
         ):
             self.new_fake_provider()
             setup_step()
             bodies.append(self.full_flow().body)
         self.assertEqual(
-            len(set(bodies)), 1, "as mensagens de recusa precisam ser indistinguíveis"
+            len(set(bodies)), 1, "the refusal messages need to be indistinguishable"
         )
 
     def test_per_address_cap_applies_to_new_routes(self):
@@ -644,7 +644,7 @@ class TestRefusals(SSOBase):
         seen = set()
         for _ in range(protection.ATTEMPTS_PER_WINDOW + 3):
             seen.add(self.start_login().status)
-        self.assertIn(429, seen, "a ida ao provedor precisa do mesmo teto do formulário")
+        self.assertIn(429, seen, "the trip to the provider needs the same cap as the form")
 
 
 class TestDisabled(SSOBase):
@@ -697,7 +697,7 @@ class TestConfiguration(SSOBase):
             "oidc_issuer": ISSUER,
             "oidc_client_id": CLIENT_ID,
             "oidc_scopes": "openid email profile",
-            "allowed_domains": "empresa.com",
+            "allowed_domains": "company.com",
             "allowed_emails": "",
             "oidc_client_secret": "",
         }
@@ -717,15 +717,15 @@ class TestConfiguration(SSOBase):
         """Whoever hijacks a session could point the dashboard at a hostile provider."""
         cookie = self.local_session()
         self.enable_sso(enabled="")
-        response = self.save_call(cookie, local_password="senha-errada", oidc_issuer="https://hostil.exemplo")
+        response = self.save_call(cookie, local_password="wrong-password", oidc_issuer="https://hostile.example")
         self.assertEqual(response.status, 303)
         self.assertIn("notice=", response.header("Location"))
         config = sso.read_config(self.prefs_path)
         self.assertNotIn(
-            "hostil", config["oidc_issuer"],
-            "nada pode ter sido gravado com a senha errada",
+            "hostile", config["oidc_issuer"],
+            "nothing may have been written with the wrong password",
         )
-        self.assertEqual(config["enabled"], "", "e o SSO não pode ter sido ligado")
+        self.assertEqual(config["enabled"], "", "and SSO cannot have been switched on")
 
     def test_cross_origin_post_configures_nothing(self):
         """Without this, a page open on the same machine reconfigures the dashboard.
@@ -740,19 +740,19 @@ class TestConfiguration(SSOBase):
             headers={
                 "Content-Type": "application/x-www-form-urlencoded",
                 "Cookie": cookie,
-                "Origin": "https://atacante.exemplo",
+                "Origin": "https://attacker.example",
                 "Host": f"127.0.0.1:{self.server.server_port}",
             },
             body=urlencode({
                 "local_password": LOCAL_PASSWORD, "enabled": "oidc",
-                "base_url": self.panel_url, "oidc_issuer": "https://hostil.exemplo",
-                "oidc_client_id": "do-atacante", "allowed_emails": "atacante@hostil.exemplo",
+                "base_url": self.panel_url, "oidc_issuer": "https://hostile.example",
+                "oidc_client_id": "from-attacker", "allowed_emails": "attacker@hostile.example",
             }),
         )
         self.assertEqual(response.status, 303)
         config = sso.read_config(self.prefs_path)
         self.assertEqual(config["enabled"], "")
-        self.assertNotIn("hostil", config["oidc_issuer"])
+        self.assertNotIn("hostile", config["oidc_issuer"])
 
     def test_config_is_saved_with_the_right_password(self):
         cookie = self.local_session()
@@ -779,8 +779,8 @@ class TestConfiguration(SSOBase):
 
     def test_new_secret_replaces_and_gets_0600(self):
         cookie = self.local_session()
-        self.save_call(cookie, oidc_client_secret="outro-segredo")
-        self.assertEqual(sso.resolve_client_secret(self.secret_file_path), "outro-segredo")
+        self.save_call(cookie, oidc_client_secret="other-secret")
+        self.assertEqual(sso.resolve_client_secret(self.secret_file_path), "other-secret")
         self.assertEqual(os.stat(self.secret_file_path).st_mode & 0o777, 0o600)
 
     def test_saml_cannot_be_enabled_in_this_image(self):
@@ -794,13 +794,13 @@ class TestConfiguration(SSOBase):
         cookie = self.local_session()
         dashboard = self.request_page("GET", "/", headers=self.as_browser({"Cookie": cookie}))
         self.assertEqual(dashboard.status, 200)
-        self.assertIn("modalSSO", dashboard.body, "a tela de configuração tem de existir")
+        self.assertIn("modalSSO", dashboard.body, "the configuration screen has to exist")
         self.assertNotIn(CLIENT_SECRET, dashboard.body)
 
     def test_environment_beats_the_file(self):
-        os.environ["OIDC_CLIENT_SECRET"] = "segredo-do-ambiente"
+        os.environ["OIDC_CLIENT_SECRET"] = "secret-from-environment"
         self.assertEqual(
-            sso.resolve_client_secret(self.secret_file_path), "segredo-do-ambiente"
+            sso.resolve_client_secret(self.secret_file_path), "secret-from-environment"
         )
         self.assertTrue(sso.secret_is_from_env())
 
@@ -816,7 +816,7 @@ class TestConfiguration(SSOBase):
         body = self.request_page("GET", "/", headers=self.as_browser({"Cookie": cookie})).body
         self.assertLess(
             body.index("#modalSSO"), body.index('action="/logout"'),
-            "o botão de configurações entra ANTES de Sair",
+            "the settings button comes in BEFORE Sign out",
         )
 
 
@@ -848,12 +848,12 @@ class SamlPending(unittest.TestCase):
         self.assertFalse(sso.consume_pending("_abc"))
 
     def test_unregistered_id_fails(self):
-        self.assertFalse(sso.consume_pending("_inventado"))
+        self.assertFalse(sso.consume_pending("_invented"))
 
     def test_stale_pending_entry_fails(self):
-        sso.register_pending("_velho", now=1000)
+        sso.register_pending("_old", now=1000)
         self.assertFalse(
-            sso.consume_pending("_velho", now=1000 + sso.PENDING_TTL + 1)
+            sso.consume_pending("_old", now=1000 + sso.PENDING_TTL + 1)
         )
 
     def test_set_is_capped_and_drops_the_oldest(self):
@@ -864,8 +864,8 @@ class SamlPending(unittest.TestCase):
         self.assertFalse(sso.consume_pending("_0", now=1000))
 
     def test_same_assertion_is_not_valid_twice(self):
-        self.assertFalse(sso.assertion_already_used("id-da-assercao"))
-        self.assertTrue(sso.assertion_already_used("id-da-assercao"))
+        self.assertFalse(sso.assertion_already_used("assertion-id"))
+        self.assertTrue(sso.assertion_already_used("assertion-id"))
 
     def test_response_without_in_response_to_is_refused(self):
         """An IdP-initiated flow is the classic vector of login CSRF."""
@@ -874,8 +874,8 @@ class SamlPending(unittest.TestCase):
             sso.in_response_to(base64.b64encode(xml).decode())
 
     def test_in_response_to_is_read_from_the_response(self):
-        xml = b'<samlp:Response InResponseTo="_pendente-1"/>'
-        self.assertEqual(sso.in_response_to(base64.b64encode(xml).decode()), "_pendente-1")
+        xml = b'<samlp:Response InResponseTo="_pending-1"/>'
+        self.assertEqual(sso.in_response_to(base64.b64encode(xml).decode()), "_pending-1")
 
 
 class SamlUrls(unittest.TestCase):
@@ -883,23 +883,23 @@ class SamlUrls(unittest.TestCase):
 
     def setUp(self):
         self.config = sso.SSOConfig(
-            provider="saml", base_url="https://painel.exemplo.com",
-            idp_entity_id="https://idp.exemplo.com/metadata",
-            idp_sso_url="https://idp.exemplo.com/sso",
-            idp_cert="MIIC-de-mentira", domains=("empresa.com",),
+            provider="saml", base_url="https://dashboard.example.com",
+            idp_entity_id="https://idp.example.com/metadata",
+            idp_sso_url="https://idp.example.com/sso",
+            idp_cert="MIIC-fake", domains=("company.com",),
         )
 
     def test_authn_request_points_to_configured_acs(self):
         xml = sso.build_authn_request(self.config, "_id", now=1_700_000_000)
-        self.assertIn('AssertionConsumerServiceURL="https://painel.exemplo.com/sso/saml/acs"', xml)
-        self.assertIn('Destination="https://idp.exemplo.com/sso"', xml)
-        self.assertIn("<saml:Issuer>https://painel.exemplo.com/sso/saml/metadata</saml:Issuer>", xml)
+        self.assertIn('AssertionConsumerServiceURL="https://dashboard.example.com/sso/saml/acs"', xml)
+        self.assertIn('Destination="https://idp.example.com/sso"', xml)
+        self.assertIn("<saml:Issuer>https://dashboard.example.com/sso/saml/metadata</saml:Issuer>", xml)
 
     def test_outbound_binding_is_redirect(self):
         """The HTTP-POST binding would hit the CSP `form-action 'self'` and be blocked."""
         xml = sso.build_authn_request(self.config, "_id", now=1_700_000_000)
         target = sso.saml_redirect_url(self.config, xml)
-        self.assertTrue(target.startswith("https://idp.exemplo.com/sso?SAMLRequest="))
+        self.assertTrue(target.startswith("https://idp.example.com/sso?SAMLRequest="))
         param = urllib.parse.parse_qs(urllib.parse.urlsplit(target).query)["SAMLRequest"][0]
         recovered = zlib.decompress(base64.b64decode(param), -zlib.MAX_WBITS).decode("utf-8")
         self.assertEqual(recovered, xml)
@@ -913,10 +913,10 @@ class SamlUrls(unittest.TestCase):
         self.assertTrue(saml_settings["security"]["rejectUnsolicitedResponsesWithInResponseTo"])
         self.assertEqual(
             saml_settings["sp"]["assertionConsumerService"]["url"],
-            "https://painel.exemplo.com/sso/saml/acs",
+            "https://dashboard.example.com/sso/saml/acs",
         )
         data = sso.request_data(self.config, {"SAMLResponse": "x"})
-        self.assertEqual(data["http_host"], "painel.exemplo.com")
+        self.assertEqual(data["http_host"], "dashboard.example.com")
         self.assertEqual(data["https"], "on")
 
     def test_port_travels_inside_host_not_in_its_own_field(self):
@@ -935,9 +935,9 @@ class SamlUrls(unittest.TestCase):
 
     def test_without_library_dashboard_refuses_instead_of_crashing(self):
         if sso.saml_available():
-            self.skipTest("a biblioteca está instalada nesta máquina")
+            self.skipTest("the library is installed on this machine")
         with self.assertRaises(sso.SSOFailure):
-            sso.process_saml_response(self.config, "qualquer-coisa", "_id")
+            sso.process_saml_response(self.config, "anything", "_id")
 
 
 class NewSsoFeatures(unittest.TestCase):
@@ -956,10 +956,10 @@ class NewSsoFeatures(unittest.TestCase):
     def test_oidc_connection_test_without_issuer(self):
         ok, msg = sso.check_oidc_connection("")
         self.assertFalse(ok)
-        self.assertIn("emissor", msg.lower())
+        self.assertIn("issuer", msg.lower())
 
     def test_oidc_connection_test_invalid_scheme(self):
-        ok, msg = sso.check_oidc_connection("ftp://exemplo.com")
+        ok, msg = sso.check_oidc_connection("ftp://example.com")
         self.assertFalse(ok)
 
     def test_saml_connection_test_missing_fields(self):
@@ -967,19 +967,19 @@ class NewSsoFeatures(unittest.TestCase):
         self.assertFalse(ok)
 
     def test_saml_connection_test_short_certificate_refused(self):
-        ok, msg = sso.check_saml_connection("https://idp.com", "http://127.0.0.1:5000/sso", "curto", "http://127.0.0.1:8080")
+        ok, msg = sso.check_saml_connection("https://idp.com", "http://127.0.0.1:5000/sso", "short", "http://127.0.0.1:8080")
         self.assertFalse(ok)
-        self.assertIn("truncado", msg.lower())
+        self.assertIn("truncated", msg.lower())
 
     def test_saml_connection_test_success(self):
         cert = base64.b64encode(b"A" * 64).decode()
         ok, msg = sso.check_saml_connection("https://idp.com", "http://127.0.0.1:5000/sso", cert, "http://127.0.0.1:8080")
         if not sso.saml_available():
             self.assertFalse(ok)
-            self.assertIn("instalada", msg.lower())
+            self.assertIn("installed", msg.lower())
         else:
             self.assertTrue(ok)
-            self.assertIn("validados com sucesso", msg.lower())
+            self.assertIn("certificate validated", msg.lower())
 
     def test_anti_lockout_prevents_disabling_every_method(self):
         cfg = sso.SSOConfig(provider="", oidc_enabled=False, saml_enabled=False, password_enabled=False)
@@ -991,7 +991,7 @@ class NewSsoFeatures(unittest.TestCase):
             provider="both", oidc_enabled=True, saml_enabled=True, password_enabled=True,
             base_url="http://127.0.0.1:8080", issuer="http://127.0.0.1:5000", client_id="c",
             idp_entity_id="idp", idp_sso_url="http://127.0.0.1:5000/sso", idp_cert=cert,
-            domains=("empresa.com",), has_secret=True,
+            domains=("company.com",), has_secret=True,
         )
         self.assertTrue(cfg.oidc_is_on())
         if sso.saml_available():

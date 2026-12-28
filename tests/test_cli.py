@@ -87,7 +87,7 @@ class TestOmniCLI(unittest.TestCase):
                 redirect_stdout(output), redirect_stderr(errors), self.assertRaises(SystemExit) as idle_one:
             print_status(settings)
         self.assertEqual(idle_one.exception.code, 1)
-        self.assertIn("Conexões Registradas", output.getvalue())
+        self.assertIn("Registered connections", output.getvalue())
         self.assertIn(self.db_path, errors.getvalue())
 
     def test_cli_main_status(self):
@@ -118,7 +118,7 @@ class TestOmniCLI(unittest.TestCase):
             with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(SystemExit) as exit_signal:
                 main()
         self.assertEqual(exit_signal.exception.code, 1)
-        self.assertIn("não encontrado", stderr.getvalue())
+        self.assertIn("not found", stderr.getvalue())
         self.assertNotIn("Waiting for the gateway", stdout.getvalue())
         self.assertFalse(database.exists())
 

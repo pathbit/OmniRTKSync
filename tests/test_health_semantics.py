@@ -24,6 +24,7 @@ from datetime import datetime, timedelta, timezone
 from omni_rtksync.gateway import update_connection, update_connection_health
 from omni_rtksync.models import ConnectionRecord
 from omni_rtksync.render import render_refresh_reason
+from omni_rtksync.i18n import translate
 
 
 def now_plus(seconds: int) -> str:
@@ -34,7 +35,7 @@ def now_plus(seconds: int) -> str:
 
 
 def connection(**data) -> ConnectionRecord:
-    base = {"id": "c1", "provider": "groq", "name": "Teste"}
+    base = {"id": "c1", "provider": "groq", "name": "Test"}
     base.update(data)
     return ConnectionRecord(id="c1", provider=base["provider"], name=base["name"], data=base)
 
@@ -52,11 +53,11 @@ class TestExpiredRateLimitLock(unittest.TestCase):
             rateLimitedUntil=now_plus(-600),
             credentialState="valid",
         )
-        self.assertFalse(c.rate_limit_active, "a janela do provedor ja reabriu")
+        self.assertFalse(c.rate_limit_active, "the provider window has already reopened")
         self.assertEqual(
             c.health_status,
             "active",
-            "uma trava vencida mantinha a conexao amarela para sempre",
+            "an expired lock kept the connection yellow forever",
         )
 
     def test_an_epoch_in_milliseconds_is_understood_too(self):
@@ -75,7 +76,7 @@ class TestUnprobedLocalClaimsNoHealth(unittest.TestCase):
         self.assertEqual(
             c.health_status,
             "not_checked",
-            "sem sonda nenhuma, dizer 'ativa' e alegar saude que ninguem verificou",
+            "with no probe at all, saying 'active' claims a health nobody checked",
         )
 
     def test_a_probed_local_connection_is_active(self):
@@ -99,7 +100,7 @@ class TestGatewayStampCounts(unittest.TestCase):
         self.assertEqual(
             c.health_status,
             "invalid",
-            "o gateway ja sabe que a credencial esta quebrada; ignorar isso mostra saude falsa",
+            "the gateway already knows the credential is broken; ignoring that shows false health",
         )
 
     def test_a_live_probe_outranks_a_stale_gateway_stamp(self):
@@ -117,7 +118,7 @@ class TestGatewayStampCounts(unittest.TestCase):
         self.assertEqual(
             c.health_status,
             "active",
-            "a validacao viva vence o carimbo velho do gateway",
+            "the live validation beats the gateway's old stamp",
         )
 
     def test_a_healthy_oauth_connection_is_still_active(self):
@@ -140,8 +141,8 @@ class TestDashboardMatchesTheDatabase(unittest.TestCase):
             discoveredModels=[],
         )
         sentence = render_refresh_reason(c, refresh_margin=900, lang="pt")
-        self.assertNotIn("não respondeu", sentence)
-        self.assertIn("nenhum modelo", sentence)
+        self.assertNotIn(translate("reason.local_unreachable", "pt"), sentence)
+        self.assertIn(translate("reason.local_empty", "pt"), sentence)
 
     def test_an_instance_that_really_did_not_answer_still_says_so(self):
         c = connection(
@@ -150,7 +151,8 @@ class TestDashboardMatchesTheDatabase(unittest.TestCase):
             testStatus="unreachable",
             discoveredModels=[],
         )
-        self.assertIn("não respondeu", render_refresh_reason(c, refresh_margin=900, lang="pt"))
+        self.assertIn(translate("reason.local_unreachable", "pt"),
+                      render_refresh_reason(c, refresh_margin=900, lang="pt"))
 
 
 class TestPersistenceInJsonSchema(unittest.TestCase):
@@ -169,7 +171,7 @@ class TestPersistenceInJsonSchema(unittest.TestCase):
             (
                 "c1",
                 "groq",
-                "Teste",
+                "Test",
                 json.dumps({"apiKey": "gsk_x", "rateLimitedUntil": now_plus(-60)}),
                 "2026-01-01",
                 "2026-01-01",
@@ -191,26 +193,26 @@ class TestPersistenceInJsonSchema(unittest.TestCase):
             "c1",
             test_status="invalid",
             credential_state="invalid",
-            last_error="401 do provedor",
+            last_error="401 from the provider",
             clear_rate_limit=True,
         )
-        self.assertTrue(ok, "a sondagem tem de ser gravada tambem neste schema")
+        self.assertTrue(ok, "the probe result has to be written in this schema too")
         d = self.read()
         self.assertEqual(d["testStatus"], "invalid")
         self.assertEqual(d["credentialState"], "invalid")
-        self.assertEqual(d["lastError"], "401 do provedor")
-        self.assertNotIn("rateLimitedUntil", d, "a trava vencida tinha de sair")
+        self.assertEqual(d["lastError"], "401 from the provider")
+        self.assertNotIn("rateLimitedUntil", d, "the expired lock had to go")
         self.assertIn("lastTested", d)
 
     def test_the_existing_content_is_preserved(self):
         update_connection_health(self.db, "c1", test_status="active")
-        self.assertEqual(self.read()["apiKey"], "gsk_x", "gravar saude nao pode apagar a credencial")
+        self.assertEqual(self.read()["apiKey"], "gsk_x", "writing health cannot erase the credential")
 
     def test_the_renewal_stamps_its_own_timestamp(self):
-        update_connection(self.db, "c1", "novo-token", "novo-refresh", int(time.time() * 1000))
+        update_connection(self.db, "c1", "new-token", "new-refresh", int(time.time() * 1000))
         d = self.read()
-        self.assertIn("lastRefreshAt", d, "renovar e verificar sao eventos diferentes")
-        self.assertEqual(d["accessToken"], "novo-token")
+        self.assertIn("lastRefreshAt", d, "refreshing and checking are different events")
+        self.assertEqual(d["accessToken"], "new-token")
 
 
 class TestRefreshStampInRelationalSchema(unittest.TestCase):
@@ -228,8 +230,8 @@ class TestRefreshStampInRelationalSchema(unittest.TestCase):
             (
                 "c1",
                 "google",
-                "Conta",
-                "velho",
+                "Account",
+                "old",
                 "refresh",
                 None,
                 "2026-01-01T00:00:00Z",
@@ -242,7 +244,7 @@ class TestRefreshStampInRelationalSchema(unittest.TestCase):
         conn.close()
 
     def test_the_renewal_timestamp_is_written_without_losing_the_rest(self):
-        update_connection(self.db, "c1", "token-novo", "refresh-novo", int(time.time() * 1000))
+        update_connection(self.db, "c1", "token-new", "refresh-new", int(time.time() * 1000))
         conn = sqlite3.connect(self.db)
         conn.row_factory = sqlite3.Row
         row = conn.execute("SELECT * FROM provider_connections WHERE id='c1'").fetchone()
@@ -250,9 +252,9 @@ class TestRefreshStampInRelationalSchema(unittest.TestCase):
         provider_data = json.loads(row["provider_specific_data"])
         self.assertIn("lastRefreshAt", provider_data)
         self.assertEqual(
-            provider_data["baseUrl"], "https://x.example", "o endereço declarado nao pode ser perdido"
+            provider_data["baseUrl"], "https://x.example", "the declared address cannot be lost"
         )
-        self.assertEqual(row["access_token"], "token-novo")
+        self.assertEqual(row["access_token"], "token-new")
 
 
 class TestExpiredLockIsClearedByRealCycle(unittest.TestCase):
@@ -279,7 +281,7 @@ class TestExpiredLockIsClearedByRealCycle(unittest.TestCase):
             (
                 "c1",
                 "github",
-                "Conta OAuth",
+                "OAuth account",
                 "tok",
                 "ref",
                 None,
@@ -311,7 +313,7 @@ class TestExpiredLockIsClearedByRealCycle(unittest.TestCase):
         engine.sync_all()
         self.assertIsNone(
             self.stored_lock(),
-            "a janela do provedor reabriu ha duas horas; a marca tinha de sair",
+            "the provider window reopened two hours ago; the mark had to go",
         )
 
 
@@ -341,12 +343,12 @@ class TestProbeSentence(unittest.TestCase):
         from omni_rtksync.credential_check import STATE_VALID
 
         m = " ".join(self.messages(STATE_VALID, "HTTP 200"))
-        self.assertIn("Autenticação aceita", m)
-        self.assertNotIn("recusada", m)
+        self.assertIn("Authentication accepted", m)
+        self.assertNotIn("refused", m)
 
     def test_a_400_says_what_the_number_means(self):
         from omni_rtksync.credential_check import STATE_VALID
 
         m = " ".join(self.messages(STATE_VALID, "HTTP 400"))
-        self.assertIn("Autenticação aceita", m)
-        self.assertIn("sondagem em si foi recusada", m)
+        self.assertIn("Authentication accepted", m)
+        self.assertIn("probe itself was refused", m)

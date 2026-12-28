@@ -118,8 +118,8 @@ parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
 parser.add_argument(
     "--until",
     metavar="ISO",
-    help="Ignora turnos a partir deste instante ISO-8601 (ex.: 2026-09-13T00:00:00Z). "
-         "E o que torna a medicao reproduzivel: o historico so cresce para a frente.",
+    help="Ignores turns from this ISO-8601 instant on (e.g. 2026-09-13T00:00:00Z). "
+         "It is what makes the measurement reproducible: history only grows forward.",
 )
 args = parser.parse_args()
 cutoff = parse_instant(args.until) if args.until else None
@@ -150,22 +150,22 @@ for session_path in glob.glob(os.path.join(HISTORY_ROOT, "**", "*.jsonl"), recur
 
 # Prints the path WITHOUT expanding `~`: this script's output is pasted into
 # the wiki, and a home path carries the machine's username.
-print("historico lido                             : ~/.claude/projects/**/*.jsonl")
-print(f"corte (--until)                            : {args.until or 'nenhum -- corpus vivo, nao reproduz'}")
-print(f"sessoes analisadas                         : {len(request_rates)}")
-print(f"turnos unicos (dedup por message.id)        : {grand_turns}")
-print(f"T_in  entrada que conta p/ ITPM  mediana    : {statistics.median(billable_input):.0f}")
-print(f"T_in  entrada que conta p/ ITPM  p90        : {percentile(billable_input, 0.90):.0f}")
-print(f"T_out saida                      mediana    : {statistics.median(output_tokens):.0f}")
-print(f"T_out saida                      p90        : {percentile(output_tokens, 0.90):.0f}")
-print(f"T_cache leitura de cache         mediana    : {statistics.median(cached_input):.0f}")
-print(f"T_tot entrada total (conta+cache) mediana   : {statistics.median(total_input):.0f}")
-print(f"T_tot entrada total (conta+cache) p90       : {percentile(total_input, 0.90):.0f}")
-print(f"R_h   requisicoes por hora ativa mediana    : {statistics.median(request_rates):.0f}")
-print(f"R_h   requisicoes por hora ativa p90        : {percentile(request_rates, 0.90):.0f}")
+print("history read                                : ~/.claude/projects/**/*.jsonl")
+print(f"cutoff (--until)                            : {args.until or 'none -- living corpus, not reproducible'}")
+print(f"sessions analyzed                           : {len(request_rates)}")
+print(f"unique turns (dedup by message.id)          : {grand_turns}")
+print(f"T_in  input counted for ITPM     median     : {statistics.median(billable_input):.0f}")
+print(f"T_in  input counted for ITPM     p90        : {percentile(billable_input, 0.90):.0f}")
+print(f"T_out output                     median     : {statistics.median(output_tokens):.0f}")
+print(f"T_out output                     p90        : {percentile(output_tokens, 0.90):.0f}")
+print(f"T_cache cache read               median     : {statistics.median(cached_input):.0f}")
+print(f"T_tot total input (counted+cache) median    : {statistics.median(total_input):.0f}")
+print(f"T_tot total input (counted+cache) p90       : {percentile(total_input, 0.90):.0f}")
+print(f"R_h   requests per active hour   median     : {statistics.median(request_rates):.0f}")
+print(f"R_h   requests per active hour   p90        : {percentile(request_rates, 0.90):.0f}")
 total_all = grand_billable + grand_output + grand_cached
-print(f"fracao de leitura de cache no total         : {grand_cached / total_all * 100:.1f}%")
-print(f"razao entrada total / entrada que conta     : "
+print(f"cache read share of total                   : {grand_cached / total_all * 100:.1f}%")
+print(f"total input / counted input ratio           : "
       f"{statistics.median(total_input) / statistics.median(billable_input):.1f}x")
 
 # Concurrency: how many sessions overlap in time. On a single-operator machine
@@ -179,7 +179,7 @@ open_sessions = peak = 0
 for _, delta in events:
     open_sessions += delta
     peak = max(peak, open_sessions)
-print(f"pico de sessoes simultaneas                 : {peak}")
+print(f"peak concurrent sessions                    : {peak}")
 
 # Inflation from counting lines instead of responses. Counted over ALL files,
 # before the session filters: it is the factor that puts whoever reads the
@@ -187,6 +187,6 @@ print(f"pico de sessoes simultaneas                 : {peak}")
 # becomes script output.
 distinct_ids = len(tally["ids"])
 inflation = tally["lines"] / distinct_ids if distinct_ids else float("nan")
-print(f"linhas de resposta (com usage)              : {tally['lines']}")
-print(f"message.id distintos                        : {distinct_ids}")
-print(f"inflacao de contar linha e nao resposta     : {inflation:.2f}x")
+print(f"response lines (with usage)                 : {tally['lines']}")
+print(f"distinct message.id                         : {distinct_ids}")
+print(f"inflation from counting lines, not responses: {inflation:.2f}x")

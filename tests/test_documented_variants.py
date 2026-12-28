@@ -43,11 +43,11 @@ VARIANTS = {
 # What each refusal names: the expected gateway, the project refused by name and
 # the two kinds of storage. Read from the messages, never repeated here.
 NAMES_IN_REFUSALS = (
-    r"schema do ([\w-]+)",
-    r"Projetos como o ([\w-]+)",
-    r"estado em arquivos ([A-Z]+)\b",
-    r"não tem ([\w-]+\.sqlite)",
-    r"[Bb]anco ([A-Z]\w+)",
+    r"the ([\w-]+) schema",
+    r"Projects like ([\w-]+)",
+    r"state in ([A-Z]+) files\b",
+    r"has no ([\w-]+\.sqlite)",
+    r"([A-Z]\w+) database",
 )
 
 
@@ -129,7 +129,7 @@ def refusals_as_the_page_quotes_them() -> list:
         def refusal() -> str:
             accepted, reason = db_is_usable(database)
             assert not accepted, "an unusable database was accepted"
-            return reason.replace(database, "<DB_PATH>").replace(folder, "<pasta>")
+            return reason.replace(database, "<DB_PATH>").replace(folder, "<folder>")
 
         def create(columns: str) -> None:
             if os.path.exists(database):
@@ -151,17 +151,17 @@ def refusals_as_the_page_quotes_them() -> list:
         quoted.append(refusal())  # the gomniroute schema
 
         create("other_table (id TEXT)")
-        quoted.append(re.search(r": (falta a tabela [\w.]+)\. ", refusal()).group(1))
+        quoted.append(re.search(r": (the [\w.]+ table is missing)\. ", refusal()).group(1))
 
         create("provider_connections (id TEXT PRIMARY KEY)")
-        missing = re.search(r": (falta a coluna [\w.]+)\. ", refusal()).group(1)
-        quoted.append(missing.rsplit(".", 1)[0] + ".<coluna>")
+        missing = re.search(r": (the [\w.]+) column is missing\. ", refusal()).group(1)
+        quoted.append(missing.rsplit(".", 1)[0] + ".<column> column is missing")
 
         with mock.patch("omni_rtksync.gateway.os.access", return_value=False):
             unreadable = refusal()
         uid = os.getuid()
         quoted.append(
-            unreadable.replace(f"com uid {uid} e", "com uid <uid> e").replace(f"ao uid {uid}.", "ao uid <dono>.")
+            unreadable.replace(f"with uid {uid} and", "with uid <uid> and").replace(f"to uid {uid}.", "to uid <owner>.")
         )
 
         os.remove(database)
@@ -174,7 +174,7 @@ def refusals_as_the_page_quotes_them() -> list:
             with open(os.path.join(folder, name), "w", encoding="utf-8") as f:
                 f.write("STORAGE_ENCRYPTION_KEY=fake-value\n")
             with mock.patch.dict(os.environ, {"STORAGE_ENCRYPTION_KEY": ""}):
-                quoted.append("origem = " + encryption_key(database)[1].replace(folder, "/app/data"))
+                quoted.append("source = " + encryption_key(database)[1].replace(folder, "/app/data"))
             os.remove(os.path.join(folder, name))
     return quoted
 
@@ -274,7 +274,7 @@ class TestDocumentedVariants(unittest.TestCase):
             self.assertIn(file_name, rest, "the guidance does not name a file the key is read from")
             rest = rest.replace(file_name, "", 1)
 
-        excerpt = re.search(r"copie o valor de (.+?\));", KEY_GUIDANCE).group(1)
+        excerpt = re.search(r"copy the value from (.+?\));", KEY_GUIDANCE).group(1)
         for name, text in pages().items():
             self.assertIn(f"(`{excerpt}`)", text, f"{name} does not quote the files as the message writes them")
 

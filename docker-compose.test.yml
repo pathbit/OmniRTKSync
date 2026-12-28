@@ -28,8 +28,8 @@ services:
       - NODE_ENV=production
       # Required and with no default: a default published in an example file becomes
       # the real credential of whoever just copied and pasted it.
-      - INITIAL_PASSWORD=${INITIAL_PASSWORD:?defina INITIAL_PASSWORD no .env}
-      - JWT_SECRET=${JWT_SECRET:?defina JWT_SECRET no .env (openssl rand -hex 32)}
+      - INITIAL_PASSWORD=${INITIAL_PASSWORD:?set INITIAL_PASSWORD in .env}
+      - JWT_SECRET=${JWT_SECRET:?set JWT_SECRET in .env (openssl rand -hex 32)}
       - STORAGE_ENCRYPTION_KEY=${STORAGE_ENCRYPTION_KEY:-}
       # A port bound to 127.0.0.1 still answers the containers on this machine,
       # so inference asks for a key here too.

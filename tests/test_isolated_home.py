@@ -25,7 +25,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-PREFIX = "omnirtksync-testes-"
+PREFIX = "omnirtksync-tests-"
 
 
 def isolate_home():
@@ -54,7 +54,7 @@ CONTAINER_GEMINI = os.path.join(TEST_HOME, "gemini-do-container")
 config.CONTAINER_GEMINI_DIR = CONTAINER_GEMINI
 gateway.CONTAINER_GEMINI_DIR = CONTAINER_GEMINI
 
-CODEX_TOKEN = {"tokens": {"access_token": "fake-access-da-casa", "refresh_token": "fake-refresh-da-casa"}}
+CODEX_TOKEN = {"tokens": {"access_token": "fake-access-home", "refresh_token": "fake-refresh-home"}}
 
 
 def write_json(path, content):
@@ -74,19 +74,19 @@ class SuiteNeverReadsTheRealHome(unittest.TestCase):
     def test_discovery_built_without_a_host_looks_only_there(self):
         self.assertEqual(HostDiscoveryEngine().host_home, TEST_HOME)
         self.assertEqual(Settings.from_env(env_file="").host_home, TEST_HOME)
-        engine = OmniSyncEngine(Settings(db_path=os.path.join(TEST_HOME, "nao-existe.sqlite"), enable_web=False))
+        engine = OmniSyncEngine(Settings(db_path=os.path.join(TEST_HOME, "does-not-exist.sqlite"), enable_web=False))
         self.assertEqual(engine.discovery.host_home, TEST_HOME)
 
     def test_the_fixed_container_folder_is_redirected_too(self):
         fixed_path = os.path.join(CONTAINER_GEMINI, "oauth_creds.json")
-        write_json(fixed_path, {"access_token": "fake-da-pasta-fixa", "refresh_token": "fake-da-pasta-fixa-r"})
+        write_json(fixed_path, {"access_token": "fake-from-fixed-folder", "refresh_token": "fake-from-fixed-folder-r"})
         self.addCleanup(shutil.rmtree, CONTAINER_GEMINI, True)
         with tempfile.TemporaryDirectory() as host:
             found = HostDiscoveryEngine(host_home=host).discover_google()
             paths = Settings.from_env(env_file="").credential_paths
-        self.assertEqual(found["source_path"], fixed_path, "a descoberta leu a pasta fixa de verdade")
+        self.assertEqual(found["source_path"], fixed_path, "discovery read the real fixed folder")
         outside = [c for c in paths if not c.startswith(TEST_HOME + os.sep)]
-        self.assertEqual(outside, [], "caminho de credencial fora da pasta dos testes")
+        self.assertEqual(outside, [], "credential path outside the test folder")
 
     def test_the_package_runs_the_same_isolation(self):
         """`python -m unittest tests.test_x` does not go through discover: it goes through the package."""
@@ -101,9 +101,9 @@ class MissingHostHome(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         # The home folder of the process, with a credential: it is the one that cannot be read.
-        self.process_home = os.path.join(self.tmp.name, "casa-do-processo")
+        self.process_home = os.path.join(self.tmp.name, "process-home")
         write_json(os.path.join(self.process_home, ".codex", "auth.json"), CODEX_TOKEN)
-        self.missing_path = os.path.join(self.tmp.name, "host-que-nao-foi-montado")
+        self.missing_path = os.path.join(self.tmp.name, "host-that-was-not-mounted")
         # As in a real installation: the variable points at the volume that was not
         # mounted, and the home folder of the process exists.
         env = patch.dict(
@@ -114,12 +114,12 @@ class MissingHostHome(unittest.TestCase):
 
     def test_the_process_home_is_not_used_instead(self):
         for description, engine in (
-            ("argumento", lambda: HostDiscoveryEngine(host_home=self.missing_path)),
-            ("ambiente", lambda: HostDiscoveryEngine()),
+            ("argument", lambda: HostDiscoveryEngine(host_home=self.missing_path)),
+            ("environment", lambda: HostDiscoveryEngine()),
         ):
             with self.subTest(origin=description):
                 discovery = engine()
-                self.assertEqual(discovery.host_home, self.missing_path, "o caminho informado não é trocado")
+                self.assertEqual(discovery.host_home, self.missing_path, "the given path is not replaced")
                 self.assertTrue(discovery.no_host)
                 self.assertEqual(set(discovery.discover_all().values()), {None})
                 self.assertIsNone(discovery.get_credential_for_provider("codex"))
@@ -127,11 +127,11 @@ class MissingHostHome(unittest.TestCase):
     def test_the_control_an_existing_host_home_is_read(self):
         discovery = HostDiscoveryEngine(host_home=self.process_home)
         self.assertFalse(discovery.no_host)
-        self.assertEqual(discovery.discover_codex_openai()["accessToken"], "fake-access-da-casa")
+        self.assertEqual(discovery.discover_codex_openai()["accessToken"], "fake-access-home")
 
     def test_no_file_is_read_through_the_engine_not_even_the_fixed_container_paths(self):
-        loose_path = os.path.join(self.tmp.name, "solto", "jetski-standalone-oauth-token")
-        write_json(loose_path, {"access_token": "fake-solto", "refresh_token": "fake-solto-r"})
+        loose_path = os.path.join(self.tmp.name, "loose", "jetski-standalone-oauth-token")
+        write_json(loose_path, {"access_token": "fake-loose", "refresh_token": "fake-loose-r"})
         discovery = HostDiscoveryEngine(host_home=self.missing_path, extra_paths=[loose_path])
         self.assertIsNone(discovery._read_json(loose_path))
         self.assertIsNone(discovery.discover_google())
@@ -149,8 +149,8 @@ class MissingHostHome(unittest.TestCase):
 
     def test_a_credential_file_named_explicitly_is_still_read(self):
         """ANTIGRAVITY_TOKEN_PATH is a file pointed to by the operator, not discovery."""
-        pointed_path = os.path.join(self.tmp.name, "indicado.json")
-        write_json(pointed_path, {"access_token": "fake-indicado", "refresh_token": "fake-indicado-r"})
+        pointed_path = os.path.join(self.tmp.name, "pointed.json")
+        write_json(pointed_path, {"access_token": "fake-pointed", "refresh_token": "fake-pointed-r"})
         with patch.dict(os.environ, {"HOST_HOME": self.missing_path, "ANTIGRAVITY_TOKEN_PATH": pointed_path,
                                      "DB_PATH": os.path.join(self.tmp.name, "s.sqlite")}):
             saml_settings = Settings.from_env(env_file="")
@@ -158,7 +158,7 @@ class MissingHostHome(unittest.TestCase):
             credential_paths=saml_settings.credential_paths,
             discovery=HostDiscoveryEngine(host_home=saml_settings.host_home, extra_paths=saml_settings.credential_paths),
         )
-        self.assertEqual(provider.read_local_credential()["access_token"], "fake-indicado")
+        self.assertEqual(provider.read_local_credential()["access_token"], "fake-pointed")
 
     def test_the_cycle_writes_nothing_from_the_process_home_and_says_why(self):
         db = os.path.join(self.tmp.name, "storage.sqlite")
@@ -177,7 +177,7 @@ class MissingHostHome(unittest.TestCase):
             engine = OmniSyncEngine(Settings(db_path=db, host_home=self.missing_path, enable_web=False,
                                             validate_credentials=False))
             digest = engine.sync_all()
-        self.assertEqual(digest["refreshed"], 0, "a credencial da pasta pessoal do processo foi gravada no gateway")
+        self.assertEqual(digest["refreshed"], 0, "the credential from the home folder of the process was written to the gateway")
         conn = sqlite3.connect(db)
         self.assertEqual(
             conn.execute("SELECT access_token, updated_at FROM provider_connections").fetchone(),
@@ -187,7 +187,7 @@ class MissingHostHome(unittest.TestCase):
         warnings_seen = [c.args[1] for c in record.call_args_list if c.args[0] == "WARNING"]
         self.assertEqual(len(warnings_seen), 1, warnings_seen)
         self.assertIn(self.missing_path, warnings_seen[0])
-        self.assertIn("nenhuma credencial do host será descoberta", warnings_seen[0])
+        self.assertIn("no host credential will be discovered", warnings_seen[0])
 
 
 if __name__ == "__main__":

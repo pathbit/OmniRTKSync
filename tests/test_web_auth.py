@@ -53,7 +53,7 @@ class TestOmniWebAuth(unittest.TestCase):
         url = f"http://127.0.0.1:{self.settings.web_port}/"
         try:
             urllib.request.urlopen(url, timeout=3.0)
-            self.fail("Deveria retornar HTTP 401")
+            self.fail("Should return HTTP 401")
         except urllib.error.HTTPError as e:
             self.assertEqual(e.code, 401)
             self.assertIn("Basic", e.headers.get("WWW-Authenticate", ""))

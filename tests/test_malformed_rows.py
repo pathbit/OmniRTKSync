@@ -96,7 +96,7 @@ class Database(unittest.TestCase):
         return digest, [c.args for c in record.call_args_list]
 
     def assert_good_row_was_handled(self):
-        self.assertEqual(self.stored_row("boa")["test_status"], "active", "o ciclo parou antes da conexão boa")
+        self.assertEqual(self.stored_row("boa")["test_status"], "active", "the cycle stopped before the good connection")
 
 
 class CycleKeepsGoing(Database):
@@ -107,8 +107,8 @@ class CycleKeepsGoing(Database):
         self.assert_good_row_was_handled()
         failures = [text for prefix, text in lines if prefix == "FAILURE"]
         self.assertEqual(len(failures), 1, failures)
-        self.assertIn("Linha fora do formato esperado (provider vazio ou que não é texto)", failures[0])
-        self.assertIn("nada foi gravado", failures[0])
+        self.assertIn("Row outside the expected format (provider empty or not text)", failures[0])
+        self.assertIn("nothing was written", failures[0])
         self.assertEqual(self.stored_row("torta")["updated_at"], BEFORE)
         self.assertFalse(digest["success"])
         self.assertEqual(digest["total"], 2)
@@ -124,7 +124,7 @@ class CycleKeepsGoing(Database):
         self.assert_good_row_was_handled()
         failures = [text for prefix, text in lines if prefix == "FAILURE"]
         self.assertEqual(len(failures), 1, failures)
-        self.assertIn("access_token é bytes, não texto", failures[0])
+        self.assertIn("access_token is bytes, not text", failures[0])
         after = self.stored_row("blob")
         self.assertEqual(after["access_token"], b"\x00\xff-fake")
         self.assertEqual(after["updated_at"], BEFORE)
@@ -136,7 +136,7 @@ class CycleKeepsGoing(Database):
         cached_texts = {c["id"]: c for c in get_all_connections(self.db)}
         self.assertIsNone(cached_texts["blob"]["accessToken"])
         self.assertEqual(cached_texts["blob"]["refreshToken"], "fake-refresh")
-        self.assertIn("access_token é bytes", cached_texts["blob"]["defect"])
+        self.assertIn("access_token is bytes", cached_texts["blob"]["defect"])
         self.assertIsNone(cached_texts["boa"]["defect"])
 
     def test_an_expiry_that_breaks_the_parser_costs_only_its_own_connection(self):
@@ -161,7 +161,7 @@ class CycleKeepsGoing(Database):
         failures = [text for prefix, text in lines if prefix == "FAILURE"]
         self.assertEqual(len(failures), 1, failures)
         self.assertIn(
-            "[codex · fake-inf] Conexão ignorada neste ciclo: erro inesperado ao tratá-la (OverflowError)",
+            "[codex · fake-inf] Connection skipped in this cycle: unexpected error while handling it (OverflowError)",
             failures[0],
         )
         self.assertFalse(digest["success"])
@@ -175,7 +175,7 @@ class CycleKeepsGoing(Database):
 
         def breaks_on_first(connection):
             if connection["id"] == "k1":
-                raise TypeError("valor inesperado: sk-fake-k1")
+                raise TypeError("unexpected value: sk-fake-k1")
             return probe_result(connection)
 
         with patch.object(engine.api_provider, "check_and_refresh", side_effect=breaks_on_first):
@@ -208,7 +208,7 @@ class CycleKeepsGoing(Database):
 
 
 class UnreadableJsonIsNotReplaced(Database):
-    UNREADABLE = "{isto não é JSON"
+    UNREADABLE = "{this is not JSON"
 
     def test_a_probe_result_is_written_and_the_unreadable_column_is_left_alone(self):
         self.insert_row("k1", api_key="sk-fake-k1", test_status="invalid", provider_specific_data=self.UNREADABLE)
@@ -220,25 +220,25 @@ class UnreadableJsonIsNotReplaced(Database):
         self.assertEqual(after["provider_specific_data"], self.UNREADABLE)
 
     def test_neither_writer_replaces_what_it_could_not_read(self):
-        for content in (self.UNREADABLE, "[1, 2]", "enc:v2:formato-que-esta-versao-nao-conhece"):
+        for content in (self.UNREADABLE, "[1, 2]", "enc:v2:format-this-version-does-not-know"):
             with self.subTest(provider_specific_data=content):
                 cid = f"c{len(content)}"
                 self.insert_row(cid, provider="codex", access_token="fake-a", refresh_token="fake-r",
                             test_status="error", provider_specific_data=content)
-                self.assertTrue(update_connection(self.db, cid, "fake-novo", "fake-novo-r", 1893456000000))
+                self.assertTrue(update_connection(self.db, cid, "fake-new", "fake-new-r", 1893456000000))
                 self.assertTrue(update_connection_health(self.db, cid, test_status="invalid",
                                                          credential_state="invalid"))
                 after = self.stored_row(cid)
-                self.assertEqual(after["access_token"], "fake-novo")
+                self.assertEqual(after["access_token"], "fake-new")
                 self.assertEqual(after["test_status"], "invalid")
                 self.assertEqual(after["provider_specific_data"], content)
 
     def test_the_control_an_empty_or_valid_column_is_still_written(self):
-        for cid, content in (("vazia", None), ("objeto", '{"baseUrl": "http://fake.invalid"}')):
+        for cid, content in (("empty", None), ("object", '{"baseUrl": "http://fake.invalid"}')):
             with self.subTest(provider_specific_data=content):
                 self.insert_row(cid, provider="codex", access_token="fake-a", refresh_token="fake-r",
                             provider_specific_data=content)
-                self.assertTrue(update_connection(self.db, cid, "fake-novo", "fake-novo-r", 1893456000000))
+                self.assertTrue(update_connection(self.db, cid, "fake-new", "fake-new-r", 1893456000000))
                 self.assertIn("lastRefreshAt", self.stored_row(cid)["provider_specific_data"])
 
 
@@ -252,34 +252,34 @@ class StatusDoesNotDrop(Database):
     def test_a_row_without_test_status_is_printed(self):
         # The measured row: test_status NULL, which is how the gateway writes an account
         # that nobody has tested yet.
-        self.insert_row("nova", provider="openai", api_key="sk-fake-nova", test_status=None)
+        self.insert_row("new", provider="openai", api_key="sk-fake-new", test_status=None)
         output = self.status()
-        self.assertRegex(output, r"openai\s+fake-nova\s+API Key\s+\[-\] not_checked")
+        self.assertRegex(output, r"openai\s+fake-new\s+API Key\s+\[-\] not_checked")
 
     def test_null_and_non_text_fields_are_printed_and_the_defect_is_named(self):
         self.insert_row("torta", provider=None, name=None, api_key="sk-fake-torta", test_status=None)
         self.insert_row("blob", provider="codex", name=12345, access_token=b"\x00\xff-fake")
         self.insert_good_row()
         output = self.status()
-        self.assertIn("Conexões Registradas (3)", output)
+        self.assertIn("Registered connections (3)", output)
         self.assertIn("12345", output)
         self.assertIn("fake-boa", output)
-        self.assertIn("[!] linha fora do formato esperado: provider vazio ou que não é texto", output)
-        self.assertIn("[!] linha fora do formato esperado: access_token é bytes, não texto", output)
+        self.assertIn("[!] row outside the expected format: provider empty or not text", output)
+        self.assertIn("[!] row outside the expected format: access_token is bytes, not text", output)
         self.assertNotIn("fake-boa\n      [!]", output)
 
     def test_a_combo_whose_models_column_is_not_a_list_counts_zero(self):
         conn = sqlite3.connect(self.db)
         conn.execute("CREATE TABLE combos (id TEXT PRIMARY KEY, name TEXT, kind TEXT, models TEXT)")
-        conn.execute("INSERT INTO combos VALUES ('1', 'nulo', 'fallback', NULL)")
-        conn.execute("INSERT INTO combos VALUES ('2', 'objeto', 'fallback', '{\"a\": 1}')")
+        conn.execute("INSERT INTO combos VALUES ('1', 'null', 'fallback', NULL)")
+        conn.execute("INSERT INTO combos VALUES ('2', 'object', 'fallback', '{\"a\": 1}')")
         conn.execute("INSERT INTO combos VALUES ('3', 'bom', 'fallback', '[\"a\", \"b\"]')")
         conn.commit()
         conn.close()
         self.assertEqual([c["models"] for c in get_all_combos(self.db)], [[], [], ["a", "b"]])
         output = self.status()
-        self.assertIn("nulo (0 modelos)", output)
-        self.assertIn("bom (2 modelos)", output)
+        self.assertIn("null (0 models)", output)
+        self.assertIn("bom (2 models)", output)
 
 
 if __name__ == "__main__":

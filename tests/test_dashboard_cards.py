@@ -24,6 +24,7 @@ from omni_rtksync.models import (
     VirtualKeyRecord,
 )
 from omni_rtksync import render
+from omni_rtksync.i18n import translate
 
 # The order is a contract, not taste: it is the same on all three dashboards.
 CARD_ORDER = [
@@ -60,12 +61,12 @@ class TheSixCardsAreOnScreen(unittest.TestCase):
             positions = []
             for key in CARD_ORDER:
                 title = render.translate(key, lang)
-                self.assertIn(title, html, f"cartao ausente em {lang}: {key}")
+                self.assertIn(title, html, f"card missing in {lang}: {key}")
                 positions.append(html.index(title))
             self.assertEqual(
                 positions,
                 sorted(positions),
-                f"os cartoes sairam fora de ordem em {lang}: {CARD_ORDER}",
+                f"the cards came out of order in {lang}: {CARD_ORDER}",
             )
 
     def test_card_without_data_shows_empty_state_and_stays(self):
@@ -98,7 +99,7 @@ class VirtualKeysOnScreen(unittest.TestCase):
     def test_row_uses_the_seven_family_columns(self):
         html = render.render_keys_table([self._key_record()], "pt")
         self.assertIn("litellm-bridge", html)
-        self.assertIn("Chave virtual", html)
+        self.assertIn(translate("type.virtual_key", "pt"), html)
         self.assertIn("key-detail-0", html)
         # The same seven columns as the siblings, in the same shell.
         for css_class in ("c-provider", "c-name", "c-type", "c-status",
@@ -119,7 +120,7 @@ class VirtualKeysOnScreen(unittest.TestCase):
 
     def test_modal_shows_which_refusal_path_happened(self):
         html = render.render_keys_table([self._key_record(isBanned=True)], "pt")
-        self.assertIn("Banida", html)
+        self.assertIn(translate("keys.banned", "pt"), html)
 
     def test_expiry_is_derived_from_expires_at(self):
         future = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + 7200))
@@ -147,7 +148,7 @@ class RegisteredModelsOnScreen(unittest.TestCase):
     def test_row_uses_the_seven_family_columns(self):
         html = render.render_models_table([self._model_record()], "pt")
         self.assertIn("gemini-2.5-pro", html)
-        self.assertIn("Modelo sincronizado", html)
+        self.assertIn(translate("type.synced_model", "pt"), html)
         self.assertIn("model-detail-0", html)
         for css_class in ("c-provider", "c-name", "c-type", "c-status",
                        "c-expiry", "c-renewal", "c-detail"):
@@ -162,7 +163,7 @@ class RegisteredModelsOnScreen(unittest.TestCase):
         self.assertEqual(model.health_status, "invalid")
         html = render.render_models_table([model], "pt")
         self.assertIn("Google AI Studio PathBit", html)
-        self.assertIn("vêm da conexão", html)
+        self.assertIn(translate("models.inherited", "pt"), html)
 
     def test_orphan_model_claims_no_unmeasured_health(self):
         self.assertEqual(self._model_record().health_status, "not_checked")
@@ -178,7 +179,7 @@ class RegisteredModelsOnScreen(unittest.TestCase):
         html = render.render_models_table(many, "pt")
         self.assertIn("model-detail-9", html)
         self.assertNotIn("model-detail-10", html)
-        self.assertIn("page_models=2", html, "a barra leva a pagina seguinte")
+        self.assertIn("page_models=2", html, "the bar leads to the next page")
 
     def test_last_catalog_page_holds_the_rest(self):
         many = [self._model_record(id=f"m-{i}") for i in range(25)]
@@ -206,8 +207,8 @@ class NothingSecretOnScreen(unittest.TestCase):
         """)
         conn.execute(
             "INSERT INTO api_keys (id, name, key, key_prefix, key_hash, created_at, scopes) "
-            "VALUES ('k1', 'ponte', 'sk-segredo-inteiro-nao-pode-vazar', 'sk-segred', "
-            "'hash-tambem-nao', '2026-09-13T20:21:08.112Z', '[\"self:usage\"]')"
+            "VALUES ('k1', 'bridge', 'sk-whole-secret-must-not-leak', 'sk-whole-', "
+            "'hash-not-either', '2026-09-13T20:21:08.112Z', '[\"self:usage\"]')"
         )
         conn.execute("""
             CREATE TABLE key_value (
@@ -229,16 +230,16 @@ class NothingSecretOnScreen(unittest.TestCase):
         keys = get_all_api_keys(self.db_path)
         self.assertEqual(len(keys), 1)
         raw = repr(keys)
-        for secret in ("sk-segredo-inteiro-nao-pode-vazar", "sk-segred", "hash-tambem-nao"):
+        for secret in ("sk-whole-secret-must-not-leak", "sk-whole-", "hash-not-either"):
             self.assertNotIn(secret, raw)
-        self.assertEqual(keys[0]["name"], "ponte")
+        self.assertEqual(keys[0]["name"], "bridge")
 
     def test_rendered_page_does_not_contain_the_token(self):
         keys = [VirtualKeyRecord.from_row(k) for k in get_all_api_keys(self.db_path)]
         html = page(keys=keys, lang="pt")
-        for secret in ("sk-segredo-inteiro-nao-pode-vazar", "sk-segred", "hash-tambem-nao"):
+        for secret in ("sk-whole-secret-must-not-leak", "sk-whole-", "hash-not-either"):
             self.assertNotIn(secret, html)
-        self.assertIn("ponte", html)
+        self.assertIn("bridge", html)
 
     def test_catalog_comes_from_key_value_with_provider_and_connection(self):
         models = get_all_registered_models(self.db_path)

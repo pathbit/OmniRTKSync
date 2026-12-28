@@ -106,7 +106,7 @@ class TestOmniDatabase(unittest.TestCase):
         # Has to be parseable ISO text, not a numeric epoch stored as text.
         self.assertFalse(
             stored_expiry.isdigit(),
-            "epoch numerico em texto vira Invalid Date no OmniRoute e desliga a renovacao preventiva",
+            "a numeric epoch stored as text becomes Invalid Date in OmniRoute and disables preventive renewal",
         )
         parsed = datetime.fromisoformat(stored_expiry.replace("Z", "+00:00"))
         self.assertEqual(parsed.tzinfo, timezone.utc)
@@ -180,7 +180,7 @@ class TestExpiryFormatHealing(unittest.TestCase):
         self.epoch_ms = 1789226422362
         conn.execute(
             "INSERT INTO provider_connections VALUES "
-            "('c1','antigravity','Teste','tok','ref',NULL,?, 'ok','','')",
+            "('c1','antigravity','Test','tok','ref',NULL,?, 'ok','','')",
             (str(self.epoch_ms),),
         )
         conn.commit()
@@ -213,4 +213,4 @@ class TestExpiryFormatHealing(unittest.TestCase):
         self.assertEqual(refresh, "ref")
 
     def test_an_unknown_connection_is_reported_as_not_written(self):
-        self.assertFalse(normalize_expiry_format(self.db_path, "nao-existe", self.epoch_ms))
+        self.assertFalse(normalize_expiry_format(self.db_path, "does-not-exist", self.epoch_ms))

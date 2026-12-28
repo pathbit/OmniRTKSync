@@ -34,7 +34,7 @@ LOCAL = {
     "provider": "openai-compatible-ollama",
     "name": "Ollama Local",
     "hasApiKey": True,
-    "apiKey": "chave-de-fachada",
+    "apiKey": "placeholder-key",
     "isOAuth": False,
     "baseUrl": "http://127.0.0.1:11434/v1",
     "providerSpecificData": {"baseUrl": "http://127.0.0.1:11434/v1"},
@@ -44,7 +44,7 @@ CLOUD = {
     "provider": "groq",
     "name": "Groq",
     "hasApiKey": True,
-    "apiKey": "gsk_algo",
+    "apiKey": "gsk_something",
     "isOAuth": False,
 }
 
@@ -69,8 +69,8 @@ class TestCheckIsNotRenewal(unittest.TestCase):
             return_value=CheckResult(state=STATE_VALID, detail="ok", checked_at="2026-01-01T00:00:00Z"),
         ):
             renewed, data, _ = provider.check_and_refresh(dict(CLOUD))
-        self.assertFalse(renewed, "verificar chave nao e renovar chave")
-        self.assertIsNotNone(data, "mas o resultado tem de ser gravado")
+        self.assertFalse(renewed, "checking a key is not refreshing a key")
+        self.assertIsNotNone(data, "but the result has to be written")
         self.assertEqual(data["testStatus"], "active")
 
 
@@ -111,9 +111,9 @@ class TestDeclaredAddressBeatsName(unittest.TestCase):
         return seen_views
 
     def test_an_azure_openai_key_never_reaches_api_openai_com(self):
-        urls = self.probed_urls("azure-openai", "https://minha-org.openai.azure.com/v1")
+        urls = self.probed_urls("azure-openai", "https://my-org.openai.azure.com/v1")
         self.assertNotIn("api.openai.com", urls[0])
-        self.assertIn("minha-org.openai.azure.com", urls[0])
+        self.assertIn("my-org.openai.azure.com", urls[0])
 
     def test_the_vendor_endpoint_is_still_used_when_no_address_is_declared(self):
         urls = self.probed_urls("anthropic", None)
@@ -176,7 +176,7 @@ class TestProbeResultIsSaved(unittest.TestCase):
         self.assertEqual(key, "gsk_x")
 
     def test_an_unknown_connection_reports_nothing_written(self):
-        self.assertFalse(update_connection_health(self.db, "nao-existe", test_status="invalid"))
+        self.assertFalse(update_connection_health(self.db, "does-not-exist", test_status="invalid"))
 
 
 class TestRawRowDoesNotLeak(unittest.TestCase):
@@ -195,7 +195,7 @@ class TestRawRowDoesNotLeak(unittest.TestCase):
         )
         con.execute(
             "INSERT INTO provider_connections (id, provider, name, access_token, refresh_token, api_key) "
-            "VALUES ('c1','groq','Groq','ya29.SEGREDO','1//SEGREDO','gsk_SEGREDO')"
+            "VALUES ('c1','groq','Groq','ya29.SECRET','1//SECRET','gsk_SECRET')"
         )
         con.commit()
         con.close()
@@ -252,12 +252,12 @@ class TestPerAccountEgress(unittest.TestCase):
             "INSERT INTO provider_connections (id, provider, name, api_key, test_status, "
             "proxy_enabled, per_key_proxy_enabled) VALUES (?,?,?,?,?,?,?)",
             [
-                ("acc-1", "anthropic", "Conta A", "k1", "active", 1, 0),
-                ("acc-2", "anthropic", "Conta B", "k2", "active", 0, 0),
+                ("acc-1", "anthropic", "Account A", "k1", "active", 1, 0),
+                ("acc-2", "anthropic", "Account B", "k2", "active", 0, 0),
             ],
         )
         con.execute(
-            "INSERT INTO proxy_registry VALUES ('p-eu','Saida Frankfurt','http','10.8.0.21',8080,'active')"
+            "INSERT INTO proxy_registry VALUES ('p-eu','Egress Frankfurt','http','10.8.0.21',8080,'active')"
         )
         con.execute(
             "INSERT INTO proxy_assignments (proxy_id, scope, scope_id, position) "
@@ -271,7 +271,7 @@ class TestPerAccountEgress(unittest.TestCase):
 
     def test_an_account_with_its_own_egress_is_reported_as_bound(self):
         account = self.by_id()["acc-1"]
-        self.assertEqual(account["egressProxy"], "Saida Frankfurt")
+        self.assertEqual(account["egressProxy"], "Egress Frankfurt")
 
     def test_an_account_without_a_binding_reports_a_shared_egress(self):
         account = self.by_id()["acc-2"]
@@ -318,7 +318,7 @@ class TestHostedOllamaIsNotLocal(unittest.TestCase):
     """
 
     HOSTED = {
-        "id": "c-nuvem", "provider": "ollama", "name": "Ollama Cloud",
+        "id": "c-cloud", "provider": "ollama", "name": "Ollama Cloud",
         "hasApiKey": True, "apiKey": "k", "isOAuth": False,
         "baseUrl": "https://ollama.com/v1",
         "providerSpecificData": {"baseUrl": "https://ollama.com/v1"},

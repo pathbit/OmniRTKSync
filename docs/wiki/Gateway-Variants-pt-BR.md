@@ -43,7 +43,7 @@ procura a chave nesta ordem:
 3. a mesma linha do `.env` nessa pasta.
 
 O ciclo registra uma vez de onde a chave veio, nunca o valor:
-`Chave de cifra do armazenamento (enc:v1): origem = server.env (/app/data/server.env)`.
+`Storage encryption key (enc:v1): source = server.env (/app/data/server.env)`.
 
 **Volume que já existe.** Nunca defina uma chave nova: com outra chave o gateway deixa de decifrar
 as próprias credenciais. Para definir a variável mesmo assim, use a chave que o gateway gerou, nos
@@ -86,7 +86,7 @@ services:
 - **Healthcheck.** A imagem não tem `node`: o healthcheck do exemplo sai com 127 e o `depends_on: service_healthy` segura o sincronizador para sempre. Use um que a imagem consiga rodar, como a linha acima.
 - **`OMNIROUTE_URL`.** Testado com `/healthz`. Neste gateway `/` responde 404, e `/api` e `/v1` pedem chave.
 - **Mantido do exemplo, e obrigatório.** `DATA_DIR=/app/data` e o volume em `/app/data` no gateway; `user: "1000:1000"`, o mesmo volume e `DB_PATH=/app/data/storage.sqlite` no sincronizador. O gateway põe a pasta dele em `0700` e os arquivos em `0600`, então o sincronizador tem de rodar com o uid do processo do gateway.
-- **Chave de cifra.** Este gateway grava a chave que gera em `/app/data/.env`, não em `server.env`. O sincronizador a lê de lá (`origem = .env (/app/data/.env)`), então a variável pode ficar vazia. Se for defini-la, use o valor desse arquivo nos dois serviços. A mensagem de falha sobre a chave cita os dois arquivos (`server.env ou .env (na pasta do banco)`); aqui o arquivo é o `.env`.
+- **Chave de cifra.** Este gateway grava a chave que gera em `/app/data/.env`, não em `server.env`. O sincronizador a lê de lá (`source = .env (/app/data/.env)`), então a variável pode ficar vazia. Se for defini-la, use o valor desse arquivo nos dois serviços. A mensagem de falha sobre a chave cita os dois arquivos (`server.env or .env (in the database folder)`); aqui o arquivo é o `.env`.
 - **Sem efeito neste gateway.** `INITIAL_PASSWORD`, `JWT_SECRET`, `REQUIRE_API_KEY`, `REQUIRE_LOGIN`, `NODE_ENV` e `NEXT_PUBLIC_BASE_URL`.
 
 Limites deste gateway que nenhuma configuração muda:
@@ -104,18 +104,18 @@ gateway, ele recusa e diz o motivo:
 
 | Caso | Motivo |
 | :--- | :--- |
-| gomniroute, ou qualquer banco em que `provider_connections.id` não é texto | `<DB_PATH> não tem o schema do OmniRoute: a coluna provider_connections.id é INTEGER e deveria ser TEXT. Projetos como o gomniroute usam o mesmo nome de arquivo com outro schema e não são suportados.` |
-| Falta a tabela ou uma coluna obrigatória (`id`, `provider`, `access_token`, `refresh_token`, `expires_at`, `test_status`, `updated_at`). Um banco só com a tabela `providerConnections`, o desenho do 9Router, cai aqui | A mesma frase com `falta a tabela provider_connections` ou `falta a coluna provider_connections.<coluna>` |
-| omniroute-rust: arquivos JSON de estado na pasta do `DB_PATH`, e nenhum arquivo SQLite | `Este gateway guarda o estado em arquivos JSON (dashboard-auth.json em <pasta>) e não tem storage.sqlite: o OmniRTKSync não funciona com ele.` |
-| O arquivo não é SQLite | `<DB_PATH> não é um banco SQLite (...)` |
-| O usuário do contêiner não consegue ler o arquivo, ou não consegue entrar na pasta dele (o heterion-router a põe em `0700`) | `Sem permissão para ler <DB_PATH>: este processo roda com uid <uid> e o arquivo pertence ao uid <dono>.` ou `Sem permissão para acessar <DB_PATH>: este processo roda com uid <uid> e a pasta <pasta> pertence ao uid <dono> (...)` |
-| Não há arquivo, nem estado em JSON ao lado | `Banco SQLite do gateway não encontrado em: <DB_PATH>.` |
+| gomniroute, ou qualquer banco em que `provider_connections.id` não é texto | `<DB_PATH> does not have the OmniRoute schema: the provider_connections.id column is INTEGER and should be TEXT. Projects like gomniroute use the same file name with another schema and are not supported.` |
+| Falta a tabela ou uma coluna obrigatória (`id`, `provider`, `access_token`, `refresh_token`, `expires_at`, `test_status`, `updated_at`). Um banco só com a tabela `providerConnections`, o desenho do 9Router, cai aqui | A mesma frase com `the provider_connections table is missing` ou `the provider_connections.<column> column is missing` |
+| omniroute-rust: arquivos JSON de estado na pasta do `DB_PATH`, e nenhum arquivo SQLite | `This gateway keeps its state in JSON files (dashboard-auth.json in <folder>) and has no storage.sqlite: OmniRTKSync does not work with it.` |
+| O arquivo não é SQLite | `<DB_PATH> is not a SQLite database (...)` |
+| O usuário do contêiner não consegue ler o arquivo, ou não consegue entrar na pasta dele (o heterion-router a põe em `0700`) | `No permission to read <DB_PATH>: this process runs with uid <uid> and the file belongs to uid <owner>.` ou `No permission to access <DB_PATH>: this process runs with uid <uid> and the folder <folder> belongs to uid <owner> (...)` |
+| Não há arquivo, nem estado em JSON ao lado | `Gateway SQLite database not found at: <DB_PATH>.` |
 
 | Modo | O que faz com o motivo |
 | :--- | :--- |
 | `--status` | Imprime `[ERROR] <motivo>` e sai com `1` |
 | `--once` | Imprime `[ERROR] Could not read or update the SQLite database: <motivo>` e sai com `1` |
-| Daemon | Registra `[FAILURE] <motivo> Ciclo ignorado: nada foi gravado.` uma vez e segue rodando sem ler nem gravar. Só no último caso da tabela acima ele espera, registrando `Aguardando o gateway criar o banco em: <DB_PATH>`: o gateway pode ainda estar subindo |
+| Daemon | Registra `[FAILURE] <motivo> Cycle skipped: nothing was written.` uma vez e segue rodando sem ler nem gravar. Só no último caso da tabela acima ele espera, registrando `Waiting for the gateway to create the database at: <DB_PATH>`: o gateway pode ainda estar subindo |
 | `/healthz` | Responde `503 DATABASE_NOT_READY`, também quando o arquivo é legível mas não gravável pelo usuário do contêiner. Todos os corpos estão em [Troubleshooting](Troubleshooting.md) |
 
 Medido, com `DATA_DIR` e `LOG_DIR` fora da pasta do gateway: o banco do gomniroute ficou byte a
@@ -134,7 +134,7 @@ docker exec omnirtk-sync omnirtksync --status; echo "exit=$?"
 curl -s -w ' %{http_code}\n' http://127.0.0.1:9092/healthz
 
 # De onde veio a chave de cifra
-docker logs omnirtk-sync 2>&1 | grep -F 'origem =' | tail -1
+docker logs omnirtk-sync 2>&1 | grep -F 'source =' | tail -1
 
 # O motivo de uma recusa ou de uma escrita que não aconteceu
 docker logs omnirtk-sync 2>&1 | grep -F '[ERROR]' | tail -3

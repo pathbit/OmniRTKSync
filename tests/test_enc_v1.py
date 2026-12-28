@@ -27,7 +27,7 @@ SECRET = "sk-teste-segredo-123"
 WITH_AES = _aes() is not None
 
 
-@unittest.skipUnless(WITH_AES, "pycryptodome nao instalada")
+@unittest.skipUnless(WITH_AES, "pycryptodome not installed")
 class EncV1InteropTest(unittest.TestCase):
     def setUp(self) -> None:
         os.environ["STORAGE_ENCRYPTION_KEY"] = KEY
@@ -44,16 +44,16 @@ class EncV1InteropTest(unittest.TestCase):
         self.assertEqual(decrypt(ciphertext), SECRET)
 
     def test_ciphertexts_are_unique_thanks_to_random_iv(self) -> None:
-        self.assertNotEqual(encrypt("mesmo"), encrypt("mesmo"))
+        self.assertNotEqual(encrypt("same"), encrypt("same"))
 
     def test_without_key_passthrough_and_none(self) -> None:
         os.environ.pop("STORAGE_ENCRYPTION_KEY", None)
         self.assertIsNone(decrypt(INTEROP_NODE))
-        self.assertEqual(encrypt("claro"), "claro")
+        self.assertEqual(encrypt("plain"), "plain")
 
     def test_plaintext_passes_through_untouched(self) -> None:
-        self.assertEqual(decrypt("texto-claro"), "texto-claro")
-        self.assertEqual(decrypt_if_needed("texto-claro"), "texto-claro")
+        self.assertEqual(decrypt("plaintext"), "plaintext")
+        self.assertEqual(decrypt_if_needed("plaintext"), "plaintext")
 
     def test_malformed_input_does_not_raise(self) -> None:
         self.assertIsNone(decrypt("enc:v1:aa:bb"))
@@ -80,10 +80,10 @@ class WithoutCryptoLibraryTest(unittest.TestCase):
 
     def test_encrypt_passes_through(self) -> None:
         with unittest.mock.patch("omni_rtksync.gateway._aes", return_value=None):
-            self.assertEqual(encrypt("claro"), "claro")
+            self.assertEqual(encrypt("plain"), "plain")
 
 
-@unittest.skipUnless(WITH_AES, "pycryptodome nao instalada")
+@unittest.skipUnless(WITH_AES, "pycryptodome not installed")
 class GatewayDatabaseIntegrationTest(unittest.TestCase):
     """Reading decrypts and writing re-encrypts, against a real SQLite."""
 
@@ -98,7 +98,7 @@ class GatewayDatabaseIntegrationTest(unittest.TestCase):
             )
             conn.execute(
                 "INSERT INTO provider_connections VALUES (?,?,?,?,?,?,?,?,?,?)",
-                ("c1", "antigravity", "Conta", INTEROP_NODE, None, None,
+                ("c1", "antigravity", "Account", INTEROP_NODE, None, None,
                  "2030-01-01T00:00:00Z", "active", "2026-01-01", "2026-01-01"),
             )
         os.environ["STORAGE_ENCRYPTION_KEY"] = KEY
@@ -117,23 +117,23 @@ class GatewayDatabaseIntegrationTest(unittest.TestCase):
         self.assertEqual(connection["accessToken"], INTEROP_NODE)
 
     def test_write_re_encrypts_and_read_completes_the_round_trip(self) -> None:
-        gateway.update_connection(self.db, "c1", "novo-access", "novo-refresh", 1893456000000)
+        gateway.update_connection(self.db, "c1", "new-access", "new-refresh", 1893456000000)
         with sqlite3.connect(self.db) as conn:
             raw_access, raw_refresh = conn.execute(
                 "SELECT access_token, refresh_token FROM provider_connections WHERE id='c1'"
             ).fetchone()
         self.assertTrue(is_encrypted(raw_access) and is_encrypted(raw_refresh))
-        self.assertNotIn("novo-access", raw_access)
+        self.assertNotIn("new-access", raw_access)
         (connection,) = gateway.get_all_connections(self.db)
-        self.assertEqual(connection["accessToken"], "novo-access")
-        self.assertEqual(connection["refreshToken"], "novo-refresh")
+        self.assertEqual(connection["accessToken"], "new-access")
+        self.assertEqual(connection["refreshToken"], "new-refresh")
 
     def test_write_keeps_ciphertext_when_key_does_not_match(self) -> None:
-        for key in ("", "outra-chave"):
+        for key in ("", "other-key"):
             with self.subTest(configured_key=bool(key)):
                 os.environ["STORAGE_ENCRYPTION_KEY"] = key
                 self.assertFalse(
-                    gateway.update_connection(self.db, "c1", "novo", "refresh", 1893456000000)
+                    gateway.update_connection(self.db, "c1", "new", "refresh", 1893456000000)
                 )
                 with sqlite3.connect(self.db) as conn:
                     saved = conn.execute(

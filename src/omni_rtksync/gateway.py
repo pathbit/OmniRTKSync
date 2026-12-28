@@ -110,8 +110,8 @@ def _derive_key(secret: str, salt: bytes = ENC_CONTEXT_SALT) -> bytes:
 # (measured on version 0.1.0).
 GATEWAY_SECRET_FILES = ("server.env", ".env")
 
-SOURCE_ENVIRONMENT = "ambiente (STORAGE_ENCRYPTION_KEY)"
-SOURCE_NONE = "nenhuma"
+SOURCE_ENVIRONMENT = "environment (STORAGE_ENCRYPTION_KEY)"
+SOURCE_NONE = "none"
 
 
 def _value_from_file(raw: str) -> str:
@@ -154,7 +154,7 @@ def encryption_key(db_path: Optional[str] = None) -> Tuple[str, str]:
             continue
         except (OSError, UnicodeDecodeError) as error:
             reason = getattr(error, "strerror", None) or type(error).__name__
-            unreadable = unreadable or f"{path} existe, mas não pôde ser lido: {reason}"
+            unreadable = unreadable or f"{path} exists but could not be read: {reason}"
             continue
         # A repeated line wins as it does in the gateway: the last one, even when empty.
         plain_value = exported_value = ""
@@ -276,7 +276,7 @@ def _db_uri(db_path: str, mode: str) -> str:
 
 def get_db_connection(db_path: str) -> sqlite3.Connection:
     if not os.path.exists(db_path):
-        raise FileNotFoundError(f"Banco SQLite do gateway não encontrado em: {db_path}")
+        raise FileNotFoundError(f"Gateway SQLite database not found at: {db_path}")
     # `sqlite3.connect(path)` creates an empty file when it does not exist. If the
     # file disappears between the check above and this line, `rw` mode fails instead
     # of leaving an empty storage.sqlite in the gateway volume.
@@ -365,24 +365,24 @@ def db_is_usable(db_path: str) -> Tuple[bool, str]:
         json_state = _json_state_file(db_path)
         if json_state:
             return False, (
-                f"Este gateway guarda o estado em arquivos JSON ({', '.join(json_state)} em {folder}) "
-                f"e não tem storage.sqlite: o {PRODUCT_NAME} não funciona com ele."
+                f"This gateway keeps its state in JSON files ({', '.join(json_state)} in {folder}) "
+                f"and has no storage.sqlite: {PRODUCT_NAME} does not work with it."
             )
-        return False, f"Banco SQLite do gateway não encontrado em: {db_path}."
+        return False, f"Gateway SQLite database not found at: {db_path}."
     except OSError as error:
         try:
             folder_owner = str(os.stat(folder).st_uid)
         except OSError:
-            folder_owner = "desconhecido"
+            folder_owner = "unknown"
         return False, (
-            f"Sem permissão para acessar {db_path}: este processo roda com uid {os.getuid()} "
-            f"e a pasta {folder} pertence ao uid {folder_owner} ({error.strerror or error})."
+            f"No permission to access {db_path}: this process runs with uid {os.getuid()} "
+            f"and the folder {folder} belongs to uid {folder_owner} ({error.strerror or error})."
         )
 
     if not os.access(db_path, os.R_OK):
         return False, (
-            f"Sem permissão para ler {db_path}: este processo roda com uid {os.getuid()} "
-            f"e o arquivo pertence ao uid {owner}."
+            f"No permission to read {db_path}: this process runs with uid {os.getuid()} "
+            f"and the file belongs to uid {owner}."
         )
 
     # Read-only, and without leaving a trace: on a WAL database that nobody has
@@ -402,33 +402,33 @@ def db_is_usable(db_path: str) -> Tuple[bool, str]:
         }
     except sqlite3.Error as error:
         if "not a database" in str(error):
-            return False, f"{db_path} não é um banco SQLite ({error})."
-        return False, f"Não foi possível abrir {db_path} como banco SQLite: {error}."
+            return False, f"{db_path} is not a SQLite database ({error})."
+        return False, f"Could not open {db_path} as a SQLite database: {error}."
     finally:
         if conn is not None:
             conn.close()
 
     defect = ""
     if not columns:
-        defect = "falta a tabela provider_connections"
+        defect = "the provider_connections table is missing"
     for name in REQUIRED_COLUMNS if columns else ():
         if name not in columns:
-            defect = f"falta a coluna provider_connections.{name}"
+            defect = f"the provider_connections.{name} column is missing"
             break
         # The gateway writes the UUID as text. `id INTEGER` is the mark of another
         # project with the same table name.
         kind = columns[name].upper()
         if name == "id" and ("INT" in kind or not any(t in kind for t in ("CHAR", "CLOB", "TEXT"))):
             defect = (
-                f"a coluna provider_connections.id é {columns[name] or 'sem tipo'} "
-                "e deveria ser TEXT"
+                f"the provider_connections.id column is {columns[name] or 'untyped'} "
+                "and should be TEXT"
             )
             break
     if defect:
         return False, (
-            f"{db_path} não tem o schema do {GATEWAY_NAME}: {defect}. "
-            "Projetos como o gomniroute usam o mesmo nome de arquivo com outro schema "
-            "e não são suportados."
+            f"{db_path} does not have the {GATEWAY_NAME} schema: {defect}. "
+            "Projects like gomniroute use the same file name with another schema "
+            "and are not supported."
         )
     return True, ""
 
@@ -505,7 +505,7 @@ def _attach_egress(conn: sqlite3.Connection, connections: List[Dict[str, Any]]) 
 
         bindings: Dict[str, str] = {}
         for row in conn.execute(
-            "SELECT a.scope_id, COALESCE(NULLIF(r.name,''), r.host || ':' || r.port) AS saida "
+            "SELECT a.scope_id, COALESCE(NULLIF(r.name,''), r.host || ':' || r.port) AS egress "
             "FROM proxy_assignments a JOIN proxy_registry r ON r.id = a.proxy_id "
             "WHERE a.scope = 'account' AND a.scope_id IS NOT NULL "
             "ORDER BY a.position ASC"
@@ -582,12 +582,12 @@ def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
             # consumer decides -- the cycle skips it, --status shows it.
             defect = None
             if not isinstance(provider, str) or not provider.strip():
-                defect = "provider vazio ou que não é texto"
+                defect = "provider empty or not text"
             for column, value in (
                 ("access_token", access_token), ("refresh_token", refresh_token), ("api_key", api_key)
             ):
                 if value is not None and not isinstance(value, str):
-                    defect = f"{column} é {type(value).__name__}, não texto"
+                    defect = f"{column} is {type(value).__name__}, not text"
             if defect:
                 access_token, refresh_token, api_key = (
                     value if isinstance(value, str) else None for value in (access_token, refresh_token, api_key)
@@ -1659,7 +1659,7 @@ class GoogleProvider:
         self, refresh_token: str, client_id: str, client_secret: str
     ) -> Tuple[bool, Optional[Dict[str, Any]], str]:
         if not client_id or not client_secret:
-            return False, None, "client_id ou client_secret não configurado no ambiente nem encontrado em shared.js"
+            return False, None, "client_id or client_secret neither configured in the environment nor found in shared.js"
         payload = urllib.parse.urlencode({
             "grant_type": "refresh_token",
             "refresh_token": refresh_token,
@@ -1728,19 +1728,19 @@ class GenericOAuthProvider:
                 }
                 src = local.get("source_path", "host")
                 # Only the finding: the engine is what writes, and only it knows whether it did.
-                messages.append(f"Token do host difere do gravado no gateway ({src})")
+                messages.append(f"Host token differs from the one stored in the gateway ({src})")
                 return True, res, messages
 
         # 2. Expiry evaluation
         from .normalizer import parse_expiry_to_ms
         exp_ms = parse_expiry_to_ms(conn.get("expiresAt"))
         if not exp_ms:
-            messages.append("Conexão OAuth sem registro temporal de expiração")
+            messages.append("OAuth connection with no recorded expiry time")
             return False, None, messages
 
         rem = int((exp_ms - now_ms) / 1000)
         if rem > margin_seconds:
-            messages.append(f"Token válido por mais {rem // 60} min ({rem}s)")
+            messages.append(f"Token valid for {rem // 60} more min ({rem}s)")
             return False, None, messages
 
         # 3. Refresh attempt
@@ -1754,7 +1754,7 @@ class GenericOAuthProvider:
             # the provider would only yield a refusal, and would hand a third party material
             # that is not the credential.
             messages.append(
-                "Refresh token cifrado (enc:v1) que a chave em uso não decifra: nada foi enviado ao provedor"
+                "Encrypted refresh token (enc:v1) that the key in use cannot decrypt: nothing was sent to the provider"
             )
         elif token_url and refresh_token and client_id:
             try:
@@ -1787,12 +1787,12 @@ class GenericOAuthProvider:
                             "refreshToken": data.get("refresh_token") or refresh_token,
                             "expiresAt": now_ms + (exp_in * 1000),
                         }
-                        messages.append(f"Token OAuth renovado com sucesso ({exp_in}s)")
+                        messages.append(f"OAuth token refreshed successfully ({exp_in}s)")
                         return True, res, messages
             except Exception as e:
-                messages.append(f"Refresh remoto retornou: {e}")
+                messages.append(f"Remote refresh returned: {e}")
 
-        messages.append(f"Token próximo da expiração ({rem}s restantes)")
+        messages.append(f"Token close to expiry ({rem}s left)")
         return False, None, messages
 
 
@@ -1848,7 +1848,7 @@ class ApiKeyProvider:
                 modified = True
                 renewed = True
                 src = local.get("source_path", "host")
-                messages.append(f"Chave de API do host difere da gravada no gateway ({src})")
+                messages.append(f"Host API key differs from the one stored in the gateway ({src})")
 
         # 2. Asks the provider whether the key is still accepted. Before this the
         # connection was declared "operational and active" without any check.
@@ -1868,29 +1868,29 @@ class ApiKeyProvider:
                 # (HTTP 400)" made the screen look wrong; the sentence now explains what
                 # the number means.
                 messages.append(
-                    f"Autenticação aceita pelo provedor ({result.detail})"
+                    f"Authentication accepted by the provider ({result.detail})"
                     if result.detail and "200" in str(result.detail)
-                    else f"Autenticação aceita pelo provedor; a sondagem em si foi recusada ({result.detail})"
+                    else f"Authentication accepted by the provider; the probe itself was refused ({result.detail})"
                 )
             elif result.state == STATE_INVALID:
                 # The gateway's own words for a refused key.
                 res["testStatus"] = "error"
                 res["lastError"] = f"API key rejected by the provider ({result.detail})"
                 res["lastErrorType"] = "upstream_auth_error"
-                messages.append(f"Chave RECUSADA pelo provedor ({result.detail})")
+                messages.append(f"Key REFUSED by the provider ({result.detail})")
             elif result.state == STATE_RATE_LIMITED:
-                messages.append(f"Provedor aplicou rate limit na validação ({result.detail})")
+                messages.append(f"Provider rate limited the validation ({result.detail})")
             elif result.state == STATE_UNREACHABLE:
-                messages.append(f"Chave não verificada: {result.detail}")
+                messages.append(f"Key not checked: {result.detail}")
             else:
-                messages.append(result.detail or "Credencial não verificável")
+                messages.append(result.detail or "Credential cannot be checked")
         elif conn.get("credentialState"):
             # The check is off: the old verdict would stay on screen for ever.
             res["credentialState"] = ""
             modified = True
 
         if not messages:
-            messages.append("Chave de API inalterada")
+            messages.append("API key unchanged")
 
         return renewed, res if modified else None, messages
 

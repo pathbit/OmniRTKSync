@@ -43,7 +43,7 @@ synchronizer looks for the key in this order:
 3. the same line of `.env` in that folder.
 
 The cycle logs once where the key came from, never its value:
-`Chave de cifra do armazenamento (enc:v1): origem = server.env (/app/data/server.env)`.
+`Storage encryption key (enc:v1): source = server.env (/app/data/server.env)`.
 
 **Existing volume.** Never define a new key: with a different key the gateway stops decrypting its
 own credentials. To set the variable anyway, use the key the gateway generated, for both services:
@@ -84,7 +84,7 @@ services:
 - **Healthcheck.** The image has no `node`: the example's healthcheck exits 127 and `depends_on: service_healthy` holds the synchronizer for ever. Use one the image can run, like the line above.
 - **`OMNIROUTE_URL`.** Tested with `/healthz`. On this gateway `/` answers 404, and `/api` and `/v1` ask for a key.
 - **Kept from the example, and required.** `DATA_DIR=/app/data` and the volume at `/app/data` on the gateway; `user: "1000:1000"`, the same volume and `DB_PATH=/app/data/storage.sqlite` on the synchronizer. The gateway sets its folder to `0700` and its files to `0600`, so the synchronizer must run with the uid of the gateway process.
-- **Encryption key.** This gateway writes the key it generates to `/app/data/.env`, not `server.env`. The synchronizer reads it there (`origem = .env (/app/data/.env)`), so the variable may stay empty. If you set it, use the value of that file in both services. The failure message about the key names both files (`server.env ou .env (na pasta do banco)`); here the file is `.env`.
+- **Encryption key.** This gateway writes the key it generates to `/app/data/.env`, not `server.env`. The synchronizer reads it there (`source = .env (/app/data/.env)`), so the variable may stay empty. If you set it, use the value of that file in both services. The failure message about the key names both files (`server.env or .env (in the database folder)`); here the file is `.env`.
 - **No effect on this gateway.** `INITIAL_PASSWORD`, `JWT_SECRET`, `REQUIRE_API_KEY`, `REQUIRE_LOGIN`, `NODE_ENV` and `NEXT_PUBLIC_BASE_URL`.
 
 Limits of this gateway that no setting changes:
@@ -98,22 +98,22 @@ Limits of this gateway that no setting changes:
 ## Gateways that are not supported, or cannot be used
 
 Before reading or writing, the synchronizer checks the file at `DB_PATH`. When it is not this
-gateway's database it refuses and gives the reason, in Portuguese:
+gateway's database it refuses and gives the reason:
 
 | Case | Reason |
 | :--- | :--- |
-| gomniroute, or any database whose `provider_connections.id` is not text | `<DB_PATH> não tem o schema do OmniRoute: a coluna provider_connections.id é INTEGER e deveria ser TEXT. Projetos como o gomniroute usam o mesmo nome de arquivo com outro schema e não são suportados.` |
-| A table or a required column is missing (`id`, `provider`, `access_token`, `refresh_token`, `expires_at`, `test_status`, `updated_at`). A database that holds only the `providerConnections` table, the 9Router layout, is this case | The same sentence with `falta a tabela provider_connections` or `falta a coluna provider_connections.<coluna>` |
-| omniroute-rust: JSON state files in the folder of `DB_PATH`, and no SQLite file | `Este gateway guarda o estado em arquivos JSON (dashboard-auth.json em <pasta>) e não tem storage.sqlite: o OmniRTKSync não funciona com ele.` |
-| The file is not SQLite | `<DB_PATH> não é um banco SQLite (...)` |
-| The container user cannot read the file, or cannot enter its folder (heterion-router sets it to `0700`) | `Sem permissão para ler <DB_PATH>: este processo roda com uid <uid> e o arquivo pertence ao uid <dono>.` or `Sem permissão para acessar <DB_PATH>: este processo roda com uid <uid> e a pasta <pasta> pertence ao uid <dono> (...)` |
-| No file, and no JSON state beside it | `Banco SQLite do gateway não encontrado em: <DB_PATH>.` |
+| gomniroute, or any database whose `provider_connections.id` is not text | `<DB_PATH> does not have the OmniRoute schema: the provider_connections.id column is INTEGER and should be TEXT. Projects like gomniroute use the same file name with another schema and are not supported.` |
+| A table or a required column is missing (`id`, `provider`, `access_token`, `refresh_token`, `expires_at`, `test_status`, `updated_at`). A database that holds only the `providerConnections` table, the 9Router layout, is this case | The same sentence with `the provider_connections table is missing` or `the provider_connections.<column> column is missing` |
+| omniroute-rust: JSON state files in the folder of `DB_PATH`, and no SQLite file | `This gateway keeps its state in JSON files (dashboard-auth.json in <folder>) and has no storage.sqlite: OmniRTKSync does not work with it.` |
+| The file is not SQLite | `<DB_PATH> is not a SQLite database (...)` |
+| The container user cannot read the file, or cannot enter its folder (heterion-router sets it to `0700`) | `No permission to read <DB_PATH>: this process runs with uid <uid> and the file belongs to uid <owner>.` or `No permission to access <DB_PATH>: this process runs with uid <uid> and the folder <folder> belongs to uid <owner> (...)` |
+| No file, and no JSON state beside it | `Gateway SQLite database not found at: <DB_PATH>.` |
 
 | Mode | What it does with the reason |
 | :--- | :--- |
 | `--status` | Prints `[ERROR] <reason>` and exits `1` |
 | `--once` | Prints `[ERROR] Could not read or update the SQLite database: <reason>` and exits `1` |
-| Daemon | Logs `[FAILURE] <reason> Ciclo ignorado: nada foi gravado.` once and keeps running without reading or writing. Only in the last case of the table above it waits instead, logging `Aguardando o gateway criar o banco em: <DB_PATH>`: the gateway may still be starting |
+| Daemon | Logs `[FAILURE] <reason> Cycle skipped: nothing was written.` once and keeps running without reading or writing. Only in the last case of the table above it waits instead, logging `Waiting for the gateway to create the database at: <DB_PATH>`: the gateway may still be starting |
 | `/healthz` | Answers `503 DATABASE_NOT_READY`, also when the file is readable but not writable by the container user. All bodies are in [Troubleshooting](Troubleshooting.md) |
 
 Measured, with `DATA_DIR` and `LOG_DIR` outside the gateway's folder: the gomniroute database was
@@ -132,7 +132,7 @@ docker exec omnirtk-sync omnirtksync --status; echo "exit=$?"
 curl -s -w ' %{http_code}\n' http://127.0.0.1:9092/healthz
 
 # Where the encryption key came from
-docker logs omnirtk-sync 2>&1 | grep -F 'origem =' | tail -1
+docker logs omnirtk-sync 2>&1 | grep -F 'source =' | tail -1
 
 # The reason behind a refusal or a write that did not happen
 docker logs omnirtk-sync 2>&1 | grep -F '[ERROR]' | tail -3

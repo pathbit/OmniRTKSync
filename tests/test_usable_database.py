@@ -121,50 +121,50 @@ class ForeignProjectDatabaseIsRefused(unittest.TestCase):
             "(provider, label, auth_type, api_key, access_token, refresh_token, expires_at, rate_limited_until) "
             "VALUES (?,?,?,?,?,?,?,?)",
             [
-                ("claude", "fake-oauth-vencendo", "oauth", None, "fake-access-AAAA", "fake-refresh-AAAA", 1798219629, 0),
+                ("claude", "fake-oauth-expiring", "oauth", None, "fake-access-AAAA", "fake-refresh-AAAA", 1798219629, 0),
                 ("openai", "fake-apikey", "apikey", "sk-FAKE-0000000000000000", None, None, None, 1798219929),
-                ("gemini", "fake-oauth-vencido", "oauth", None, "fake-access-BBBB", "fake-refresh-BBBB", 1798215429, 0),
+                ("gemini", "fake-oauth-expired", "oauth", None, "fake-access-BBBB", "fake-refresh-BBBB", 1798215429, 0),
             ],
         )
         conn.commit()
         conn.close()
         self.before_check = dump(self.db)
-        self.digital = fingerprint(self.db)
+        self.original_fingerprint = fingerprint(self.db)
 
     def assert_database_intact(self):
-        self.assertEqual(dump(self.db), self.before_check, "o banco de outro projeto foi alterado")
-        self.assertEqual(fingerprint(self.db), self.digital, "o arquivo mudou byte a byte")
+        self.assertEqual(dump(self.db), self.before_check, "the database of another project was altered")
+        self.assertEqual(fingerprint(self.db), self.original_fingerprint, "the file changed byte for byte")
         self.assertEqual(
             sorted(name for name in os.listdir(self.tmp.name) if name.startswith("storage.sqlite")),
             ["storage.sqlite"],
-            "a conferência deixou arquivo auxiliar do SQLite ao lado do banco",
+            "the check left a SQLite auxiliary file next to the database",
         )
 
     def test_the_reason_names_the_schema_the_column_and_the_other_project(self):
         usable, reason = db_is_usable(self.db)
         self.assertFalse(usable)
-        self.assertIn("não tem o schema do OmniRoute", reason)
+        self.assertIn("does not have the OmniRoute schema", reason)
         self.assertIn("provider_connections.id", reason)
         self.assertIn("INTEGER", reason)
         self.assertIn("gomniroute", reason)
-        self.assertIn("não são suportados", reason)
+        self.assertIn("are not supported", reason)
         self.assert_database_intact()
 
     def test_once_exits_non_zero_and_writes_nothing(self):
         code, output, error = run_cli("--db-path", self.db, "--once", "--no-web")
         self.assertEqual(code, 1)
-        self.assertIn("não tem o schema do OmniRoute", error)
+        self.assertIn("does not have the OmniRoute schema", error)
         self.assertNotIn("Traceback", output + error)
-        self.assertNotIn("renovadas", output, "nenhum resumo de sucesso para um banco recusado")
+        self.assertNotIn("refreshed", output, "no success summary for a refused database")
         self.assert_database_intact()
 
     def test_status_exits_non_zero_without_a_traceback(self):
         # Before: TypeError: unsupported format string passed to NoneType.__format__
         code, output, error = run_cli("--db-path", self.db, "--status")
         self.assertEqual(code, 1)
-        self.assertIn("não tem o schema do OmniRoute", error)
+        self.assertIn("does not have the OmniRoute schema", error)
         self.assertNotIn("Traceback", output + error)
-        self.assertNotIn("Conexões Registradas", output)
+        self.assertNotIn("Registered connections", output)
         self.assert_database_intact()
 
     def test_the_daemon_cycle_is_skipped_and_the_reason_is_logged_once(self):
@@ -174,12 +174,12 @@ class ForeignProjectDatabaseIsRefused(unittest.TestCase):
             second = engine.sync_all()
         for digest in (first, second):
             self.assertFalse(digest["success"])
-            self.assertIn("não tem o schema do OmniRoute", digest["error"])
+            self.assertIn("does not have the OmniRoute schema", digest["error"])
             self.assertEqual(digest["refreshed"], 0)
             self.assertEqual(digest["total_connections"], 0)
         failures = [call for call in record.call_args_list if call.args[0] == "FAILURE"]
-        self.assertEqual(len(failures), 1, "o motivo sai uma vez por execução, não a cada ciclo")
-        self.assertIn("nada foi gravado", failures[0].args[1])
+        self.assertEqual(len(failures), 1, "the reason comes out once per run, not on every cycle")
+        self.assertIn("nothing was written", failures[0].args[1])
         self.assert_database_intact()
 
     def test_a_database_in_wal_mode_gets_no_side_files_from_the_check(self):
@@ -204,33 +204,33 @@ class MissingDatabase(unittest.TestCase):
                 file_path.write("[]")
         usable, reason = db_is_usable(self.db)
         self.assertFalse(usable)
-        self.assertIn("arquivos JSON", reason)
+        self.assertIn("JSON files", reason)
         self.assertIn("provider-connections.json", reason)
-        self.assertIn("não tem storage.sqlite", reason)
-        self.assertIn("OmniRTKSync não funciona com ele", reason)
-        self.assertFalse(db_not_created_yet(self.db), "isto não é espera: o banco nunca vai existir")
+        self.assertIn("has no storage.sqlite", reason)
+        self.assertIn("OmniRTKSync does not work with it", reason)
+        self.assertFalse(db_not_created_yet(self.db), "this is not waiting: the database is never going to exist")
 
         engine = OmniSyncEngine(Settings(db_path=self.db, enable_web=False, validate_credentials=False))
         digest = engine.sync_all()
         self.assertFalse(digest["success"])
         self.assertFalse(digest.get("waiting_for_gateway"))
-        self.assertIn("arquivos JSON", digest["error"])
+        self.assertIn("JSON files", digest["error"])
 
         code, _, error = run_cli("--db-path", self.db, "--once", "--no-web")
         self.assertEqual(code, 1)
-        self.assertIn("arquivos JSON", error)
+        self.assertIn("JSON files", error)
         self.assertFalse(os.path.exists(self.db))
 
     def test_the_panel_own_files_are_not_mistaken_for_gateway_state(self):
         with open(os.path.join(self.tmp.name, ".dashboard_auth.json"), "w", encoding="utf-8") as file_path:
             file_path.write("{}")
         self.assertTrue(db_not_created_yet(self.db))
-        self.assertIn("não encontrado", db_is_usable(self.db)[1])
+        self.assertIn("not found", db_is_usable(self.db)[1])
 
     def test_a_missing_file_is_the_waiting_state_for_the_daemon_and_nothing_is_created(self):
         usable, reason = db_is_usable(self.db)
         self.assertFalse(usable)
-        self.assertIn("não encontrado", reason)
+        self.assertIn("not found", reason)
         self.assertIn(self.db, reason)
 
         engine = OmniSyncEngine(Settings(db_path=self.db, enable_web=False, validate_credentials=False))
@@ -238,15 +238,15 @@ class MissingDatabase(unittest.TestCase):
             digest = engine.sync_all()
         self.assertTrue(digest["success"])
         self.assertTrue(digest["waiting_for_gateway"])
-        record.assert_called_once_with("INFO", f"Aguardando o gateway criar o banco em: {self.db}")
-        self.assertFalse(os.path.exists(self.db), "nenhum caminho pode criar o banco do gateway")
+        record.assert_called_once_with("INFO", f"Waiting for the gateway to create the database at: {self.db}")
+        self.assertFalse(os.path.exists(self.db), "no path may create the gateway database")
 
     def test_status_and_once_do_not_wait_and_do_not_create_the_file(self):
         for mode in ("--status", "--once"):
             with self.subTest(mode=mode):
                 code, output, error = run_cli("--db-path", self.db, mode, "--no-web")
                 self.assertEqual(code, 1)
-                self.assertIn("não encontrado", error)
+                self.assertIn("not found", error)
                 self.assertNotIn("Traceback", output + error)
                 self.assertFalse(os.path.exists(self.db))
 
@@ -299,32 +299,32 @@ class OmniRouteDatabase(unittest.TestCase):
                 self.create([c for c in REQUIRED_COLUMNS if c != missing_path])
                 usable, reason = db_is_usable(self.db)
                 self.assertFalse(usable)
-                self.assertIn(f"falta a coluna provider_connections.{missing_path}", reason)
-                self.assertIn("não tem o schema do OmniRoute", reason)
+                self.assertIn(f"the provider_connections.{missing_path} column is missing", reason)
+                self.assertIn("does not have the OmniRoute schema", reason)
 
     def test_an_integer_id_is_named_as_mistyped(self):
         self.create(REQUIRED_COLUMNS, id_type="INTEGER PRIMARY KEY")
         usable, reason = db_is_usable(self.db)
         self.assertFalse(usable)
-        self.assertIn("provider_connections.id é INTEGER", reason)
+        self.assertIn("provider_connections.id column is INTEGER", reason)
 
     def test_a_database_without_the_table_is_refused(self):
         conn = sqlite3.connect(self.db)
-        conn.execute("CREATE TABLE outra (id TEXT)")
+        conn.execute("CREATE TABLE other (id TEXT)")
         conn.commit()
         conn.close()
         usable, reason = db_is_usable(self.db)
         self.assertFalse(usable)
-        self.assertIn("falta a tabela provider_connections", reason)
+        self.assertIn("the provider_connections table is missing", reason)
 
     def test_a_file_that_is_not_sqlite_is_refused_and_left_alone(self):
         with open(self.db, "w", encoding="utf-8") as file_path:
             file_path.write('[{"id": "conn_1", "provider": "codex"}]' * 8)
-        digital = fingerprint(self.db)
+        original = fingerprint(self.db)
         usable, reason = db_is_usable(self.db)
         self.assertFalse(usable)
-        self.assertIn("não é um banco SQLite", reason)
-        self.assertEqual(fingerprint(self.db), digital)
+        self.assertIn("is not a SQLite database", reason)
+        self.assertEqual(fingerprint(self.db), original)
         self.assertEqual(os.listdir(self.tmp.name), ["storage.sqlite"])
 
     def test_an_unreadable_file_says_who_runs_and_who_owns(self):
@@ -333,18 +333,18 @@ class OmniRouteDatabase(unittest.TestCase):
         with patch.object(gateway.os, "access", return_value=False):
             usable, reason = db_is_usable(self.db)
         self.assertFalse(usable)
-        self.assertIn("Sem permissão para ler", reason)
+        self.assertIn("No permission to read", reason)
         self.assertIn(f"uid {os.getuid()}", reason)
-        self.assertIn(f"pertence ao uid {os.stat(self.db).st_uid}", reason)
+        self.assertIn(f"belongs to uid {os.stat(self.db).st_uid}", reason)
 
-    @unittest.skipIf(os.getuid() == 0, "root atravessa qualquer pasta")
+    @unittest.skipIf(os.getuid() == 0, "root goes through any folder")
     def test_an_unreachable_folder_is_a_permission_problem_not_a_wait(self):
         self.create(REQUIRED_COLUMNS)
         os.chmod(self.tmp.name, 0o000)
         self.addCleanup(os.chmod, self.tmp.name, 0o700)
         usable, reason = db_is_usable(self.db)
         self.assertFalse(usable)
-        self.assertIn("Sem permissão para acessar", reason)
+        self.assertIn("No permission to access", reason)
         self.assertIn(f"uid {os.getuid()}", reason)
         self.assertFalse(db_not_created_yet(self.db))
 

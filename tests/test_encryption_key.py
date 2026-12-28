@@ -116,7 +116,7 @@ class KeySource(TempFolder):
         with patch.dict(os.environ, {"STORAGE_ENCRYPTION_KEY": GATEWAY_KEY}):
             value, origin = encryption_key(self.db)
         self.assertEqual(value, GATEWAY_KEY)
-        self.assertIn("ambiente", origin)
+        self.assertIn("environment", origin)
 
     def test_an_empty_environment_falls_back_to_server_env(self):
         self.server_env(
@@ -131,7 +131,7 @@ class KeySource(TempFolder):
         self.assertEqual(value, GATEWAY_KEY)
         self.assertIn("server.env", origin)
         self.assertIn(self.data, origin)
-        self.assertNotIn(GATEWAY_KEY, origin, "a origem vai a log; o valor, nunca")
+        self.assertNotIn(GATEWAY_KEY, origin, "the source goes to the log; the value never does")
 
     def test_quotes_and_trailing_spaces_are_tolerated(self):
         for stored_row in (
@@ -139,7 +139,7 @@ class KeySource(TempFolder):
             f"STORAGE_ENCRYPTION_KEY='{GATEWAY_KEY}'\t\n",
             f"  STORAGE_ENCRYPTION_KEY = {GATEWAY_KEY}  \r\n",
         ):
-            with self.subTest(stored_row=stored_row.replace(GATEWAY_KEY, "<chave>")):
+            with self.subTest(stored_row=stored_row.replace(GATEWAY_KEY, "<key>")):
                 self.server_env(stored_row)
                 self.assertEqual(encryption_key(self.db)[0], GATEWAY_KEY)
 
@@ -149,9 +149,9 @@ class KeySource(TempFolder):
         for name, text in (
             ("BOM", f"\ufeffSTORAGE_ENCRYPTION_KEY={GATEWAY_KEY}\n"),
             ("export", f"export STORAGE_ENCRYPTION_KEY={GATEWAY_KEY}\n"),
-            ("export com aspas", f'export  STORAGE_ENCRYPTION_KEY="{GATEWAY_KEY}"\n'),
-            ("comentario", f"STORAGE_ENCRYPTION_KEY={GATEWAY_KEY} # minha chave\n"),
-            ("comentario e aspas", f"STORAGE_ENCRYPTION_KEY='{GATEWAY_KEY}' # minha chave\n"),
+            ("export with quotes", f'export  STORAGE_ENCRYPTION_KEY="{GATEWAY_KEY}"\n'),
+            ("comment", f"STORAGE_ENCRYPTION_KEY={GATEWAY_KEY} # my key\n"),
+            ("comment and quotes", f"STORAGE_ENCRYPTION_KEY='{GATEWAY_KEY}' # my key\n"),
         ):
             with self.subTest(name):
                 self.server_env(text)
@@ -182,7 +182,7 @@ class KeySource(TempFolder):
         value, origin = encryption_key(self.db)
         self.assertEqual(value, GATEWAY_KEY)
         self.assertIn(os.path.join(self.data, ".env"), origin)
-        self.assertNotIn(GATEWAY_KEY, origin, "a origem vai a log; o valor, nunca")
+        self.assertNotIn(GATEWAY_KEY, origin, "the source goes to the log; the value never does")
 
     def test_a_repeated_line_means_what_it_means_to_the_gateway(self):
         self.server_env(f"STORAGE_ENCRYPTION_KEY={OTHER_KEY}\nSTORAGE_ENCRYPTION_KEY={GATEWAY_KEY}\n")
@@ -199,9 +199,9 @@ class KeySource(TempFolder):
         self.assertIn("server.env", origin)
 
     def test_no_key_anywhere_is_reported_as_none(self):
-        self.assertEqual(encryption_key(self.db), ("", "nenhuma"))
+        self.assertEqual(encryption_key(self.db), ("", "none"))
         self.server_env("STORAGE_ENCRYPTION_KEY=\nSTORAGE_ENCRYPTION_KEY_VERSION=v1\n")
-        self.assertEqual(encryption_key(self.db), ("", "nenhuma"))
+        self.assertEqual(encryption_key(self.db), ("", "none"))
 
     def test_an_unreadable_server_env_is_said_so(self):
         # A folder with this name fails to open the way a 0600 file owned by someone
@@ -209,24 +209,24 @@ class KeySource(TempFolder):
         os.mkdir(os.path.join(self.data, "server.env"))
         value, origin = encryption_key(self.db)
         self.assertEqual(value, "")
-        self.assertIn("nenhuma", origin)
-        self.assertIn("não pôde ser lido", origin)
+        self.assertIn("none", origin)
+        self.assertIn("could not be read", origin)
 
-    @unittest.skipUnless(WITH_AES, "pycryptodome nao instalada")
+    @unittest.skipUnless(WITH_AES, "pycryptodome not installed")
     def test_reads_and_writes_use_the_key_from_server_env(self):
         self.server_env(f"STORAGE_ENCRYPTION_KEY={GATEWAY_KEY}\n")
         self.insert_row(
             "c1", "codex",
-            access_token=encrypt("fake-access-antigo", secret=GATEWAY_KEY),
-            refresh_token=encrypt("fake-refresh-antigo", secret=GATEWAY_KEY),
+            access_token=encrypt("fake-access-old", secret=GATEWAY_KEY),
+            refresh_token=encrypt("fake-refresh-old", secret=GATEWAY_KEY),
         )
         (connection,) = get_all_connections(self.db)
-        self.assertEqual(connection["accessToken"], "fake-access-antigo")
+        self.assertEqual(connection["accessToken"], "fake-access-old")
 
-        self.assertTrue(update_connection(self.db, "c1", "fake-access-novo", "fake-refresh-novo", 1893456000000))
+        self.assertTrue(update_connection(self.db, "c1", "fake-access-new", "fake-refresh-new", 1893456000000))
         stored = self.stored_row("c1")["access_token"]
-        self.assertTrue(is_encrypted(stored), "com chave, o que se grava sai cifrado")
-        self.assertEqual(decrypt(stored, secret=GATEWAY_KEY), "fake-access-novo")
+        self.assertTrue(is_encrypted(stored), "with a key, what gets written is encrypted")
+        self.assertEqual(decrypt(stored, secret=GATEWAY_KEY), "fake-access-new")
 
     def test_the_cycle_logs_the_source_once_and_never_the_value(self):
         self.server_env(f"STORAGE_ENCRYPTION_KEY={GATEWAY_KEY}\n")
@@ -234,7 +234,7 @@ class KeySource(TempFolder):
         with patch("omni_rtksync.cli.log_msg") as record:
             engine.sync_all()
             engine.sync_all()
-        about_the_key = [c.args for c in record.call_args_list if "Chave de cifra" in c.args[1]]
+        about_the_key = [c.args for c in record.call_args_list if "Storage encryption key" in c.args[1]]
         self.assertEqual(len(about_the_key), 1)
         self.assertEqual(about_the_key[0][0], "INFO")
         self.assertIn("server.env", about_the_key[0][1])
@@ -247,13 +247,13 @@ class KeySource(TempFolder):
             engine.sync_all()
             self.server_env(f"STORAGE_ENCRYPTION_KEY={GATEWAY_KEY}\n")
             engine.sync_all()
-        sources = [c.args[1] for c in record.call_args_list if "Chave de cifra" in c.args[1]]
+        sources = [c.args[1] for c in record.call_args_list if "Storage encryption key" in c.args[1]]
         self.assertEqual(len(sources), 2)
-        self.assertIn("nenhuma", sources[0])
+        self.assertIn("none", sources[0])
         self.assertIn("server.env", sources[1])
 
 
-@unittest.skipUnless(WITH_AES, "pycryptodome nao instalada")
+@unittest.skipUnless(WITH_AES, "pycryptodome not installed")
 class AnnouncesOnlyWhatItSaved(TempFolder):
     """`update_connection` returns False when it does not write; the log has to believe it."""
 
@@ -261,8 +261,8 @@ class AnnouncesOnlyWhatItSaved(TempFolder):
         super().setUp()
         self.insert_row(
             "c1", "codex",
-            access_token=encrypt("fake-access-antigo", secret=GATEWAY_KEY),
-            refresh_token=encrypt("fake-refresh-antigo", secret=GATEWAY_KEY),
+            access_token=encrypt("fake-access-old", secret=GATEWAY_KEY),
+            refresh_token=encrypt("fake-refresh-old", secret=GATEWAY_KEY),
             expires_at="2030-01-01T00:00:00.000Z",
             test_status="active",
             email="owner@example.invalid",
@@ -278,23 +278,23 @@ class AnnouncesOnlyWhatItSaved(TempFolder):
 
     def test_a_refused_write_is_a_failure_not_a_renewal(self):
         for key in (OTHER_KEY, ""):
-            with self.subTest(key="errada" if key else "ausente"):
+            with self.subTest(key="wrong" if key else "missing"):
                 before_check = self.stored_row("c1")
                 digest, log_records = self.cycle(key)
-                self.assertEqual(self.stored_row("c1"), before_check, "nada pode ter sido gravado")
+                self.assertEqual(self.stored_row("c1"), before_check, "nothing may have been written")
                 self.assertEqual(digest["refreshed"], 0)
                 self.assertFalse(digest["success"])
                 failures = [text for prefix, text in log_records if prefix == "FAILURE"]
                 self.assertEqual(len(failures), 1)
-                self.assertIn("não pôde ser decifrada com a chave em uso", failures[0])
-                self.assertIn("STORAGE_ENCRYPTION_KEY precisa ser a chave do próprio gateway", failures[0])
+                self.assertIn("could not be decrypted with the key in use", failures[0])
+                self.assertIn("STORAGE_ENCRYPTION_KEY must be the gateway's own key", failures[0])
                 self.assertIn("server.env", failures[0])
-                self.assertIn("nunca defina um valor novo", failures[0])
+                self.assertIn("never set a new value", failures[0])
                 self.assertFalse(
                     [text for prefix, text in log_records if prefix == "SUCCESS"],
-                    "nenhum anúncio de sucesso sem escrita",
+                    "no success announcement without a write",
                 )
-                self.assertIn("Nada foi gravado", digest["details"][0]["actions"][-1])
+                self.assertIn("Nothing was written", digest["details"][0]["actions"][-1])
 
     def test_once_exits_1_when_the_write_is_refused(self):
         output, error = io.StringIO(), io.StringIO()
@@ -304,7 +304,7 @@ class AnnouncesOnlyWhatItSaved(TempFolder):
             with self.assertRaises(SystemExit) as end:
                 main()
         self.assertEqual(end.exception.code, 1)
-        self.assertNotIn("renovadas", output.getvalue())
+        self.assertNotIn("refreshed", output.getvalue())
 
     def test_with_the_right_key_the_write_happens_and_is_announced(self):
         digest, log_records = self.cycle(GATEWAY_KEY)
@@ -316,7 +316,7 @@ class AnnouncesOnlyWhatItSaved(TempFolder):
         self.assertTrue([text for prefix, text in log_records if prefix == "SUCCESS"])
 
 
-@unittest.skipUnless(WITH_AES, "pycryptodome nao instalada")
+@unittest.skipUnless(WITH_AES, "pycryptodome not installed")
 class PlaintextRowDoesNotProveTheKey(TempFolder):
     """Plaintext tokens do not say whether the key in use is the gateway's: the rest of the table does.
 
@@ -331,14 +331,14 @@ class PlaintextRowDoesNotProveTheKey(TempFolder):
         # The gateway encrypts: it wrote this connection, with its own key.
         self.insert_row("k1", "openai", api_key=encrypt("sk-fake-do-gateway", secret=GATEWAY_KEY))
         # An old OAuth account, still in plaintext.
-        self.insert_row("c1", "codex", access_token="fake-access-em-claro", email="owner@example.invalid",
-                    refresh_token="fake-refresh-em-claro", expires_at="2020-01-01T00:00:00.000Z")
+        self.insert_row("c1", "codex", access_token="fake-access-plaintext", email="owner@example.invalid",
+                    refresh_token="fake-refresh-plaintext", expires_at="2020-01-01T00:00:00.000Z")
 
     def save_row(self, key):
         refusal = []
         with patch.dict(os.environ, {"STORAGE_ENCRYPTION_KEY": key}):
             did_write = update_connection(
-                self.db, "c1", "fake-access-novo", "fake-refresh-novo", 4102444800000, refusal=refusal
+                self.db, "c1", "fake-access-new", "fake-refresh-new", 4102444800000, refusal=refusal
             )
         return did_write, refusal
 
@@ -347,7 +347,7 @@ class PlaintextRowDoesNotProveTheKey(TempFolder):
         did_write, refusal = self.save_row(key)
         self.assertFalse(did_write)
         self.assertEqual(refusal, [gateway.REFUSAL_UNREADABLE])
-        self.assertEqual(self.stored_row("c1"), before_check, "nada pode ter sido gravado")
+        self.assertEqual(self.stored_row("c1"), before_check, "nothing may have been written")
 
     def test_a_wrong_key_never_encrypts_over_clear_text(self):
         self.refuses_without_writing(OTHER_KEY)
@@ -358,10 +358,10 @@ class PlaintextRowDoesNotProveTheKey(TempFolder):
     def test_the_gateway_key_is_proven_by_the_other_rows_and_the_write_happens(self):
         did_write, refusal = self.save_row(GATEWAY_KEY)
         self.assertTrue(did_write, refusal)
-        self.assertEqual(decrypt(self.stored_row("c1")["access_token"], secret=GATEWAY_KEY), "fake-access-novo")
+        self.assertEqual(decrypt(self.stored_row("c1")["access_token"], secret=GATEWAY_KEY), "fake-access-new")
 
     def test_one_dead_ciphertext_does_not_block_a_key_that_opens_the_rest(self):
-        self.insert_row("morta", "claude", access_token=UNREADABLE)
+        self.insert_row("dead", "claude", access_token=UNREADABLE)
         self.assertTrue(self.save_row(GATEWAY_KEY)[0])
 
     def test_a_database_with_no_encrypted_value_still_takes_what_the_key_in_use_gives(self):
@@ -370,7 +370,7 @@ class PlaintextRowDoesNotProveTheKey(TempFolder):
         conn.commit()
         conn.close()
         self.assertTrue(self.save_row("")[0])
-        self.assertEqual(self.stored_row("c1")["access_token"], "fake-access-novo")
+        self.assertEqual(self.stored_row("c1")["access_token"], "fake-access-new")
 
     def test_the_cycle_reports_it_as_a_key_failure(self):
         self.host_codex_credential()
@@ -384,24 +384,24 @@ class PlaintextRowDoesNotProveTheKey(TempFolder):
         self.assertEqual(digest["refreshed"], 0)
         failures = [c.args[1] for c in record.call_args_list if c.args[0] == "FAILURE"]
         self.assertEqual(len(failures), 1, failures)
-        self.assertIn("STORAGE_ENCRYPTION_KEY precisa ser a chave do próprio gateway", failures[0])
+        self.assertIn("STORAGE_ENCRYPTION_KEY must be the gateway's own key", failures[0])
         self.assertFalse([c.args for c in record.call_args_list if c.args[0] == "SUCCESS"])
 
 
 class HostApiKeyIsNotReportedAsSaved(TempFolder):
     def test_a_different_host_api_key_is_not_counted_nor_announced_as_written(self):
-        self.insert_row("k1", "claude", api_key="sk-fake-gravada-no-gateway", test_status="active")
+        self.insert_row("k1", "claude", api_key="sk-fake-stored-in-gateway", test_status="active")
         os.makedirs(os.path.join(self.host, ".claude"))
         with open(os.path.join(self.host, ".claude", "settings.json"), "w", encoding="utf-8") as file_path:
             json.dump({"env": {"ANTHROPIC_API_KEY": "sk-fake-do-host"}}, file_path)
         with patch("omni_rtksync.cli.log_msg") as record:
             digest = self.engine().sync_all()
-        self.assertEqual(digest["refreshed"], 0, "nada foi renovado: a chave não é gravada")
-        self.assertEqual(self.stored_row("k1")["api_key"], "sk-fake-gravada-no-gateway")
+        self.assertEqual(digest["refreshed"], 0, "nothing was refreshed: the key is not written")
+        self.assertEqual(self.stored_row("k1")["api_key"], "sk-fake-stored-in-gateway")
         text_columns = [c.args for c in record.call_args_list]
         self.assertFalse([t for p, t in text_columns if p == "SUCCESS"])
-        self.assertFalse([t for _, t in text_columns if "sincronizada no storage.sqlite" in t])
-        self.assertTrue([t for p, t in text_columns if p == "WARNING" and "não foi gravada" in t])
+        self.assertFalse([t for _, t in text_columns if "synced to storage.sqlite" in t])
+        self.assertTrue([t for p, t in text_columns if p == "WARNING" and "was not written" in t])
 
     def test_the_probe_tests_the_stored_key_and_never_sends_the_host_key(self):
         """The host key is not written: the probe has to test the one the gateway uses.
@@ -411,7 +411,7 @@ class HostApiKeyIsNotReportedAsSaved(TempFolder):
         verdict (`invalid`) was written to the gateway row, whose key nobody had tested.
         """
         self.insert_row(
-            "k1", "claude", api_key="sk-fake-gravada-no-gateway", test_status="active",
+            "k1", "claude", api_key="sk-fake-stored-in-gateway", test_status="active",
             provider_specific_data=json.dumps({"baseUrl": "https://proxy.example.invalid/v1"}),
         )
         os.makedirs(os.path.join(self.host, ".claude"))
@@ -423,18 +423,18 @@ class HostApiKeyIsNotReportedAsSaved(TempFolder):
             was_sent.append((req.full_url, " ".join(value for _, value in req.header_items())))
             # The provider refuses the host key and accepts the gateway's.
             code = 401 if "sk-fake-do-host" in was_sent[-1][1] else 400
-            raise urllib.error.HTTPError(req.full_url, code, "resposta falsa", {}, io.BytesIO(b"{}"))
+            raise urllib.error.HTTPError(req.full_url, code, "fake response", {}, io.BytesIO(b"{}"))
 
         engine = self.engine()
         engine.api_provider.validate_credentials = True
         engine.api_provider.opener = opener
         with patch("omni_rtksync.cli.log_msg"):
             engine.sync_all()
-        self.assertEqual(len(was_sent), 1, "a sonda tem de sair uma vez")
-        self.assertNotIn("sk-fake-do-host", was_sent[0][1], f"a chave do host saiu para {was_sent[0][0]}")
-        self.assertIn("sk-fake-gravada-no-gateway", was_sent[0][1])
+        self.assertEqual(len(was_sent), 1, "the probe has to go out once")
+        self.assertNotIn("sk-fake-do-host", was_sent[0][1], f"the host key went out to {was_sent[0][0]}")
+        self.assertIn("sk-fake-stored-in-gateway", was_sent[0][1])
         self.assertEqual(self.stored_row("k1")["test_status"], "active",
-                         "o veredito gravado tem de ser o da chave que o gateway usa")
+                         "the stored verdict has to be that of the key the gateway uses")
 
 
 class CiphertextNeverLeaves(TempFolder):
@@ -444,7 +444,7 @@ class CiphertextNeverLeaves(TempFolder):
         # OpenerDirector.open: urlopen and the refresh both go through it.
         network = patch.object(
             gateway.urllib.request.OpenerDirector, "open",
-            side_effect=AssertionError("valor cifrado foi enviado a um terceiro"),
+            side_effect=AssertionError("an encrypted value was sent to a third party"),
         )
         network.start()
         self.addCleanup(network.stop)
@@ -457,7 +457,7 @@ class CiphertextNeverLeaves(TempFolder):
             changed, data, notes = GenericOAuthProvider().check_and_refresh(connection)
         self.assertFalse(changed)
         self.assertIsNone(data)
-        self.assertTrue([n for n in notes if "nada foi enviado ao provedor" in n], notes)
+        self.assertTrue([n for n in notes if "nothing was sent to the provider" in n], notes)
 
     def test_a_readable_refresh_token_is_still_sent(self):
         """The guard must not silence the refresh of what is readable."""
@@ -465,7 +465,7 @@ class CiphertextNeverLeaves(TempFolder):
 
         def opener(req, timeout=None):
             was_sent.append(req.full_url)
-            raise RuntimeError("corta aqui: o que importa é que a renovação saiu")
+            raise RuntimeError("cut here: what matters is that the refresh went out")
 
         connection = {"provider": "claude", "isOAuth": True, "accessToken": "fake-access",
                    "refreshToken": "fake-refresh", "expiresAt": "2020-01-01T00:00:00.000Z"}
@@ -489,7 +489,7 @@ class CiphertextNeverLeaves(TempFolder):
         self.assertFalse(digest["success"])
         failures = [c.args[1] for c in record.call_args_list if c.args[0] == "FAILURE"]
         self.assertEqual(len(failures), 1)
-        self.assertIn("nada foi enviado ao provedor", failures[0])
+        self.assertIn("nothing was sent to the provider", failures[0])
         self.assertIn("server.env", failures[0])
         self.assertEqual(self.stored_row("g1"), before_check)
 
@@ -499,7 +499,7 @@ class CiphertextNeverLeaves(TempFolder):
                    "baseUrl": "http://127.0.0.1:11434/v1"}
         renewed, data, notes = LocalProvider().check_and_refresh(connection)
         self.assertFalse(renewed)
-        self.assertIsNone(data, "sem sonda não há veredito a gravar")
+        self.assertIsNone(data, "without a probe there is no verdict to write")
         self.assertIn("not probed", notes[0])
 
     def test_an_unreadable_stored_api_key_is_not_compared_with_the_host(self):
@@ -510,11 +510,11 @@ class CiphertextNeverLeaves(TempFolder):
         renewed, data, _ = provider.check_and_refresh(
             {"provider": "claude", "hasApiKey": True, "apiKey": UNREADABLE}
         )
-        self.assertFalse(renewed, "não dá para dizer que difere do que não se consegue ler")
+        self.assertFalse(renewed, "you cannot say it differs from what you cannot read")
         self.assertIsNone(data)
 
 
-@unittest.skipUnless(WITH_AES, "pycryptodome nao instalada")
+@unittest.skipUnless(WITH_AES, "pycryptodome not installed")
 class CachedDerivation(unittest.TestCase):
     """scrypt is expensive on purpose; one derivation per (key, salt) is enough."""
 
@@ -527,7 +527,7 @@ class CachedDerivation(unittest.TestCase):
             plaintexts = [decrypt(value, secret=GATEWAY_KEY) for value in ciphertexts]
             self.assertEqual(scrypt.call_count, 1)
             self.assertIsNone(decrypt(ciphertexts[0], secret=OTHER_KEY))
-            self.assertEqual(scrypt.call_count, 2, "outra chave é outra derivação")
+            self.assertEqual(scrypt.call_count, 2, "another key is another derivation")
         self.assertEqual(plaintexts[7], "fake-token-7")
 
 

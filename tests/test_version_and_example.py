@@ -27,7 +27,7 @@ def read(name):
 class PackageVersion(unittest.TestCase):
     def test_the_version_constant_is_the_one_in_pyproject(self):
         declared_version = re.search(r'(?m)^version\s*=\s*"([^"]+)"', read("pyproject.toml"))
-        self.assertIsNotNone(declared_version, "pyproject.toml sem version")
+        self.assertIsNotNone(declared_version, "pyproject.toml without version")
         self.assertEqual(omni_rtksync.__version__, declared_version.group(1))
 
     def test_it_is_the_version_of_the_installed_package(self):
@@ -45,14 +45,14 @@ class PackageVersion(unittest.TestCase):
 class LogInTheLogVolume(unittest.TestCase):
     def test_the_example_log_dir_is_inside_the_volume_the_example_compose_mounts(self):
         example = re.search(r"(?m)^LOG_DIR=(\S+)", read(".env.example"))
-        self.assertIsNotNone(example, ".env.example sem LOG_DIR")
+        self.assertIsNotNone(example, ".env.example without LOG_DIR")
         compose = read("docker-compose.example.yml")
         mounted = re.search(r"(?m)^\s*-\s*omnirtksync_logs:(\S+)", compose)
-        self.assertIsNotNone(mounted, "o compose de exemplo não monta o volume de log")
+        self.assertIsNotNone(mounted, "the example compose does not mount the log volume")
         target = mounted.group(1).split(":")[0].rstrip("/")
         folder = example.group(1).rstrip("/")
         self.assertTrue(folder == target or folder.startswith(target + "/"),
-                        f"LOG_DIR={folder} fica fora do volume montado em {target}")
+                        f"LOG_DIR={folder} is outside the volume mounted at {target}")
         # And it is the same value compose uses when the variable is not given.
         self.assertIn("LOG_DIR=${LOG_DIR:-%s}" % folder, compose)
 

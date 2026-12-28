@@ -86,7 +86,7 @@ class Database(unittest.TestCase):
     def insert_row(self, cid="c1", provider="codex", **columns):
         fields = {
             "id": cid, "provider": provider, "name": f"fake-{cid}",
-            "access_token": "fake-access-antigo", "refresh_token": "fake-refresh-antigo",
+            "access_token": "fake-access-old", "refresh_token": "fake-refresh-old",
             "expires_at": "2026-01-01T00:00:00.000Z", "test_status": "active",
             "created_at": "2026-01-01T00:00:00.000Z", "updated_at": "2026-01-01T00:00:00.000Z",
         }
@@ -142,16 +142,16 @@ class TerminalStateStays(Database):
         for state in TERMINAL_STATUSES:
             with self.subTest(state=state):
                 self.insert_row(cid=state, test_status=state, **OLD_ERROR)
-                self.assertTrue(update_connection(self.db, state, "fake-novo", "fake-novo-r", NEW_EXPIRY_MS))
+                self.assertTrue(update_connection(self.db, state, "fake-new", "fake-new-r", NEW_EXPIRY_MS))
                 after = self.stored_row(state)
-                self.assertEqual(after["access_token"], "fake-novo", "o token novo é gravado mesmo assim")
+                self.assertEqual(after["access_token"], "fake-new", "the new token is written anyway")
                 self.assertEqual(after["test_status"], state)
                 for field_name, value in OLD_ERROR.items():
                     self.assertEqual(after[field_name], value)
 
     def test_a_terminal_state_is_recognised_whatever_its_case_or_padding(self):
         self.insert_row(test_status=" Banned ", **OLD_ERROR)
-        self.assertTrue(update_connection(self.db, "c1", "fake-novo", "fake-novo-r", NEW_EXPIRY_MS))
+        self.assertTrue(update_connection(self.db, "c1", "fake-new", "fake-new-r", NEW_EXPIRY_MS))
         after = self.stored_row()
         self.assertEqual(after["test_status"], " Banned ")
         self.assertEqual(after["last_error"], "fetch failed")
@@ -162,19 +162,19 @@ class TerminalStateStays(Database):
     def test_a_renewal_over_an_ordinary_error_writes_active_and_clears_the_error(self):
         # The measured row: 'error' turned into 'active' with network_error next to it.
         self.insert_row(test_status="error", backoff_level=2, **OLD_ERROR)
-        self.assertTrue(update_connection(self.db, "c1", "fake-novo", "fake-novo-r", NEW_EXPIRY_MS))
+        self.assertTrue(update_connection(self.db, "c1", "fake-new", "fake-new-r", NEW_EXPIRY_MS))
         after = self.stored_row()
         self.assertEqual(after["test_status"], "active")
         for field_name in OLD_ERROR:
-            self.assertIsNone(after[field_name], f"{field_name} sobrou ao lado de 'active'")
-        self.assertEqual(after["backoff_level"], 2, "o recuo é do gateway; renovar não prova que a cota voltou")
+            self.assertIsNone(after[field_name], f"{field_name} was left next to 'active'")
+        self.assertEqual(after["backoff_level"], 2, "the backoff is the gateway's; renewing does not prove the quota is back")
 
     def test_a_cooldown_still_in_force_keeps_the_health_state(self):
         until = iso(1800)
         self.insert_row(test_status="unavailable", rate_limited_until=until, **OLD_ERROR)
-        self.assertTrue(update_connection(self.db, "c1", "fake-novo", "fake-novo-r", NEW_EXPIRY_MS))
+        self.assertTrue(update_connection(self.db, "c1", "fake-new", "fake-new-r", NEW_EXPIRY_MS))
         after = self.stored_row()
-        self.assertEqual(after["access_token"], "fake-novo")
+        self.assertEqual(after["access_token"], "fake-new")
         self.assertEqual(after["test_status"], "unavailable")
         self.assertEqual(after["rate_limited_until"], until)
         self.assertEqual(after["last_error"], "fetch failed")
@@ -182,11 +182,11 @@ class TerminalStateStays(Database):
     def test_a_probe_verdict_does_not_replace_a_terminal_state(self):
         for verdict in ("active", "invalid", "unreachable"):
             with self.subTest(verdict=verdict):
-                self.insert_row(cid=verdict, provider="groq", test_status="banned", last_error="conta banida")
+                self.insert_row(cid=verdict, provider="groq", test_status="banned", last_error="banned account")
                 update_connection_health(self.db, verdict, test_status=verdict, last_error="HTTP 401")
                 after = self.stored_row(verdict)
                 self.assertEqual(after["test_status"], "banned")
-                self.assertEqual(after["last_error"], "conta banida")
+                self.assertEqual(after["last_error"], "banned account")
 
     def test_a_valid_probe_over_invalid_clears_the_error_it_left(self):
         self.insert_row(provider="groq", test_status="invalid", last_error="HTTP 401", error_code="401")
@@ -201,13 +201,13 @@ class TerminalStateStays(Database):
 class ExpiryInBothColumns(Database):
     def test_a_renewal_writes_the_same_iso_to_both_columns(self):
         self.insert_row(token_expires_at=iso(150))
-        self.assertTrue(update_connection(self.db, "c1", "fake-novo", "fake-novo-r", NEW_EXPIRY_MS))
+        self.assertTrue(update_connection(self.db, "c1", "fake-new", "fake-new-r", NEW_EXPIRY_MS))
         after = self.stored_row()
         self.assertEqual(after["expires_at"], "2030-01-01T00:00:00.000Z")
         self.assertEqual(after["token_expires_at"], after["expires_at"])
 
     def test_normalization_fills_an_empty_or_equally_broken_column(self):
-        for cid, before_check in (("vazia", None), ("igual", "1800000000000")):
+        for cid, before_check in (("empty", None), ("same", "1800000000000")):
             with self.subTest(token_expires_at=before_check):
                 self.insert_row(cid=cid, expires_at="1800000000000", token_expires_at=before_check)
                 self.assertTrue(normalize_expiry_format(self.db, cid, 1800000000000, read_value="1800000000000"))
@@ -233,7 +233,7 @@ class WithoutTheNewColumn(Database):
     def test_both_writers_still_work(self):
         self.insert_row(expires_at="1800000000000")
         self.assertTrue(normalize_expiry_format(self.db, "c1", 1800000000000, read_value="1800000000000"))
-        self.assertTrue(update_connection(self.db, "c1", "fake-novo", "fake-novo-r", NEW_EXPIRY_MS))
+        self.assertTrue(update_connection(self.db, "c1", "fake-new", "fake-new-r", NEW_EXPIRY_MS))
         self.assertEqual(self.stored_row()["expires_at"], "2030-01-01T00:00:00.000Z")
 
 
@@ -294,10 +294,10 @@ class ComparesBeforeWriting(Database):
             digest = self.engine().sync_all()
         self.assert_rotation_intact()
         self.assertEqual(digest["refreshed"], 0)
-        self.assertTrue(digest["success"], "o gateway ter sido mais rápido não é falha")
+        self.assertTrue(digest["success"], "the gateway having been faster is not a failure")
         warnings_seen = [c.args[1] for c in record.call_args_list if c.args[0] == "WARNING"]
         self.assertEqual(len(warnings_seen), 1)
-        self.assertIn("O gateway alterou esta conexão durante o ciclo: nada foi gravado", warnings_seen[0])
+        self.assertIn("The gateway changed this connection during the cycle: nothing was written", warnings_seen[0])
         self.assertFalse([c for c in record.call_args_list if c.args[0] == "SUCCESS"])
 
     def test_an_expired_hold_is_removed_only_if_it_is_still_the_one_that_was_read(self):
@@ -327,7 +327,7 @@ class ComparesBeforeWriting(Database):
         ) as record:
             self.engine().sync_all()
         self.assertEqual(self.stored_row()["rate_limited_until"], new_row)
-        self.assertTrue([c for c in record.call_args_list if "alterou a trava de rate limit" in c.args[1]])
+        self.assertTrue([c for c in record.call_args_list if "changed the rate-limit lock" in c.args[1]])
 
     def test_normalization_does_not_replace_an_expiry_the_gateway_just_wrote(self):
         self.insert_row(expires_at="1800000000000")
@@ -339,10 +339,10 @@ class ComparesBeforeWriting(Database):
 
 class DisabledAccountIsLeftAsIs(Database):
     def test_the_reader_says_whether_the_account_is_active(self):
-        self.insert_row(cid="ligada", is_active=1)
-        self.insert_row(cid="desligada", is_active=0)
-        self.assertTrue(self.snapshot("ligada")["isActive"])
-        self.assertFalse(self.snapshot("desligada")["isActive"])
+        self.insert_row(cid="enabled", is_active=1)
+        self.insert_row(cid="disabled", is_active=0)
+        self.assertTrue(self.snapshot("enabled")["isActive"])
+        self.assertFalse(self.snapshot("disabled")["isActive"])
 
     def test_an_inactive_connection_is_neither_renewed_nor_probed_nor_written(self):
         # Everything the cycle would do on an enabled account: numeric format, expired
@@ -363,7 +363,7 @@ class DisabledAccountIsLeftAsIs(Database):
             provider.assert_not_called()
         self.assertTrue(digest["success"])
         self.assertEqual((self.stored_row("c1"), self.stored_row("k1")), before_check)
-        disabled_rows = [c for c in record.call_args_list if "desativada no gateway" in c.args[1]]
+        disabled_rows = [c for c in record.call_args_list if "disabled in the gateway" in c.args[1]]
         self.assertEqual(len(disabled_rows), 2)
 
 
@@ -427,7 +427,7 @@ class NoChangeNoWrite(Database):
         time.sleep(0.01)  # the timestamp has millisecond resolution
         self.assertFalse(
             update_connection_health(self.db, "c1", test_status="active", credential_state="valid"),
-            "nada mudou: nada a gravar",
+            "nothing changed: nothing to write",
         )
         self.assertEqual(self.stored_row(), first_page)
 
@@ -447,7 +447,7 @@ class NoChangeNoWrite(Database):
         after = self.stored_row()
         self.assertIsNone(after["rate_limited_until"])
         self.assertIsNone(after["last_tested"])
-        self.assertFalse(update_connection_health(self.db, "c1", clear_rate_limit=True), "já não há trava")
+        self.assertFalse(update_connection_health(self.db, "c1", clear_rate_limit=True), "there is no lock anymore")
 
     def test_the_second_cycle_with_live_checks_writes_nothing(self):
         """The default path (CREDENTIAL_CHECK_ENABLED=1), with the provider simulated."""
@@ -476,7 +476,7 @@ class NoChangeNoWrite(Database):
         with patch("omni_rtksync.cli.log_msg"):
             digest = engine.sync_all()
         self.assertTrue(digest["success"])
-        self.assertEqual((self.stored_row("c1"), self.stored_row("o1")), first_page, "um ciclo sem novidade não grava nada")
+        self.assertEqual((self.stored_row("c1"), self.stored_row("o1")), first_page, "a cycle with nothing new writes nothing")
 
 
 class ResponseWithoutTokenKeepsStoredValues(Database):
@@ -502,20 +502,20 @@ class ResponseWithoutTokenKeepsStoredValues(Database):
                 self.sql("DELETE FROM provider_connections")
                 digest, log_records = self.google_cycle(response)
                 after = self.stored_row()
-                self.assertEqual(after["access_token"], "fake-access-antigo")
-                self.assertEqual(after["refresh_token"], "fake-refresh-antigo")
+                self.assertEqual(after["access_token"], "fake-access-old")
+                self.assertEqual(after["refresh_token"], "fake-refresh-old")
                 self.assertEqual(after["updated_at"], "2026-01-01T00:00:00.000Z")
                 self.assertEqual(digest["refreshed"], 0)
                 self.assertFalse(digest["success"])
                 self.assertFalse([t for p, t in log_records if p == "SUCCESS"])
-                self.assertTrue([t for p, t in log_records if p == "FAILURE" and "sem access_token" in t], log_records)
+                self.assertTrue([t for p, t in log_records if p == "FAILURE" and "without access_token" in t], log_records)
 
     def test_a_google_answer_with_a_null_refresh_token_keeps_the_stored_one(self):
-        digest, _ = self.google_cycle({"access_token": "fake-access-novo", "refresh_token": None, "expires_in": 3599})
+        digest, _ = self.google_cycle({"access_token": "fake-access-new", "refresh_token": None, "expires_in": 3599})
         after = self.stored_row()
         self.assertEqual(digest["refreshed"], 1)
-        self.assertEqual(after["access_token"], "fake-access-novo")
-        self.assertEqual(after["refresh_token"], "fake-refresh-antigo")
+        self.assertEqual(after["access_token"], "fake-access-new")
+        self.assertEqual(after["refresh_token"], "fake-refresh-old")
 
     def test_a_generic_answer_with_a_null_refresh_token_keeps_the_one_in_use(self):
         class FakeHttpResponse:
@@ -526,17 +526,17 @@ class ResponseWithoutTokenKeepsStoredValues(Database):
                 return False
 
             def read(self):
-                return json.dumps({"access_token": "fake-access-novo", "refresh_token": None}).encode("utf-8")
+                return json.dumps({"access_token": "fake-access-new", "refresh_token": None}).encode("utf-8")
 
-        connection = {"provider": "claude", "isOAuth": True, "accessToken": "fake-access-antigo",
-                   "refreshToken": "fake-refresh-antigo", "expiresAt": "2020-01-01T00:00:00.000Z"}
+        connection = {"provider": "claude", "isOAuth": True, "accessToken": "fake-access-old",
+                   "refreshToken": "fake-refresh-old", "expiresAt": "2020-01-01T00:00:00.000Z"}
         with patch.dict(os.environ, {"CLAUDE_CLIENT_ID": "fake-client"}), patch.object(
             gateway.urllib.request.OpenerDirector, "open", return_value=FakeHttpResponse()
         ):
             renewed, data, _ = gateway.GenericOAuthProvider().check_and_refresh(connection)
         self.assertTrue(renewed)
-        self.assertEqual(data["accessToken"], "fake-access-novo")
-        self.assertEqual(data["refreshToken"], "fake-refresh-antigo")
+        self.assertEqual(data["accessToken"], "fake-access-new")
+        self.assertEqual(data["refreshToken"], "fake-refresh-old")
 
 
 if __name__ == "__main__":

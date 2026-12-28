@@ -32,7 +32,7 @@ class TestStorageAtStartup(unittest.TestCase):
 
     def test_the_data_directory_is_created_not_bypassed(self):
         path = self.settings().get_auth_file_path()
-        self.assertTrue(os.path.isdir(self.data_dir), "o diretorio de dados tem de ser criado")
+        self.assertTrue(os.path.isdir(self.data_dir), "the data directory has to be created")
         self.assertEqual(os.path.dirname(path), self.data_dir)
 
     def test_the_preferences_database_lives_beside_the_gateway_database(self):
@@ -41,7 +41,7 @@ class TestStorageAtStartup(unittest.TestCase):
         self.assertNotEqual(
             os.path.dirname(prefs),
             os.path.expanduser("~"),
-            "a senha do painel nao pode ser gravada fora do volume de dados",
+            "the dashboard password cannot be written outside the data volume",
         )
 
     def test_the_password_survives_a_second_resolution(self):
@@ -55,7 +55,7 @@ class TestStorageAtStartup(unittest.TestCase):
         self.assertIsNotNone(read_db_credentials(prefs_again))
 
     def test_a_read_only_path_still_falls_back_instead_of_crashing(self):
-        settings = Settings(db_path="/proc/nao-pode-criar/data.sqlite", validate_credentials=False)
+        settings = Settings(db_path="/proc/cannot-create/data.sqlite", validate_credentials=False)
         path = settings.get_auth_file_path()
         # It does not raise; it falls back to home, which is the only writable place left.
         self.assertTrue(path.endswith(".dashboard_auth.json"))

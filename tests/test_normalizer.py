@@ -24,7 +24,7 @@ class TestNormalizer(unittest.TestCase):
     def test_parse_expiry_invalid(self):
         self.assertIsNone(parse_expiry_to_ms(None))
         self.assertIsNone(parse_expiry_to_ms(""))
-        self.assertIsNone(parse_expiry_to_ms("invalido"))
+        self.assertIsNone(parse_expiry_to_ms("invalid"))
         self.assertIsNone(parse_expiry_to_ms(-10))
 
 

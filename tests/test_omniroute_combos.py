@@ -75,36 +75,36 @@ class CombosInDataJson(unittest.TestCase):
         output = io.StringIO()
         with patch.dict(os.environ, {"STORAGE_ENCRYPTION_KEY": ""}), contextlib.redirect_stdout(output):
             print_status(Settings(db_path=self.db))
-        self.assertIn("rtkval-fake-combo (2 modelos)", output.getvalue())
+        self.assertIn("rtkval-fake-combo (2 models)", output.getvalue())
 
     def test_each_kind_of_step_becomes_one_string(self):
-        self.save_row("misto", {"name": "misto", "models": [
+        self.save_row("mixed", {"name": "mixed", "models": [
             {"id": "a", "kind": "model", "model": "openai/gpt-4o-mini", "providerId": "openai", "weight": 0},
-            {"id": "b", "kind": "combo-ref", "comboName": "outro-combo", "weight": 0},
+            {"id": "b", "kind": "combo-ref", "comboName": "other-combo", "weight": 0},
             {"id": "c", "kind": "provider-wildcard", "providerId": "groq", "weight": 0},
             {"id": "d", "kind": "provider-wildcard", "providerId": "openai", "modelPattern": "gpt-4*", "weight": 0},
             "claude/claude-sonnet-4-5",
         ]})
         self.assertEqual(
-            self.models("misto"),
-            ["openai/gpt-4o-mini", "outro-combo", "groq/*", "openai/gpt-4*", "claude/claude-sonnet-4-5"],
+            self.models("mixed"),
+            ["openai/gpt-4o-mini", "other-combo", "groq/*", "openai/gpt-4*", "claude/claude-sonnet-4-5"],
         )
 
     def test_a_step_that_names_nothing_is_left_out_and_the_rest_stays(self):
-        self.save_row("torto", {"name": "torto", "models": [
+        self.save_row("malformed", {"name": "malformed", "models": [
             None, 7, {}, {"id": "x", "kind": "model", "model": ""}, {"id": "y", "kind": "model", "model": 3},
             {"id": "z", "kind": "model", "model": "openai/gpt-4o-mini"},
         ]})
-        self.assertEqual(self.models("torto"), ["openai/gpt-4o-mini"])
+        self.assertEqual(self.models("malformed"), ["openai/gpt-4o-mini"])
 
     def test_unreadable_data_is_an_empty_combo_and_the_others_are_read(self):
-        self.save_row("quebrado", "{isto não é JSON")
-        self.save_row("lista", "[1, 2]")
-        self.save_row("sem-passos", {"name": "sem-passos", "models": "openai/gpt-4o-mini"})
+        self.save_row("broken", "{this is not JSON")
+        self.save_row("list", "[1, 2]")
+        self.save_row("no-steps", {"name": "no-steps", "models": "openai/gpt-4o-mini"})
         self.save_row("rtkval-fake-combo", MEASURED_ROW)
-        self.assertEqual(self.models("quebrado"), [])
-        self.assertEqual(self.models("lista"), [])
-        self.assertEqual(self.models("sem-passos"), [])
+        self.assertEqual(self.models("broken"), [])
+        self.assertEqual(self.models("list"), [])
+        self.assertEqual(self.models("no-steps"), [])
         self.assertEqual(len(self.models("rtkval-fake-combo")), 2)
 
 
@@ -116,11 +116,11 @@ class LayoutWithModelsColumn(unittest.TestCase):
             db = os.path.join(folder, "storage.sqlite")
             conn = sqlite3.connect(db)
             conn.execute("CREATE TABLE combos (id TEXT PRIMARY KEY, name TEXT, kind TEXT, models TEXT)")
-            conn.execute("INSERT INTO combos VALUES ('1', 'antigo', 'fallback', '[\"a\", \"b\", \"c\"]')")
+            conn.execute("INSERT INTO combos VALUES ('1', 'old', 'fallback', '[\"a\", \"b\", \"c\"]')")
             conn.commit()
             conn.close()
             self.assertEqual(
-                get_all_combos(db), [{"id": "1", "name": "antigo", "kind": "fallback", "models": ["a", "b", "c"]}]
+                get_all_combos(db), [{"id": "1", "name": "old", "kind": "fallback", "models": ["a", "b", "c"]}]
             )
 
 
