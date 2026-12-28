@@ -1,5 +1,7 @@
 # OmniRTKSync
 
+English | [Português (Brasil)](Home-pt-BR.md) | [Español](Home-es.md)
+
 **OmniRoute Universal Token & Connection Synchronizer** — a high-availability guardian for
 [OmniRoute](https://github.com/cheaper-inference/OmniRoute) gateways. It keeps OAuth accounts alive, heals
 credential formats the gateway cannot read, clears stale rate-limit locks, and reports exactly

@@ -1,5 +1,7 @@
 # Authentication
 
+English | [Português (Brasil)](Authentication-pt-BR.md) | [Español](Authentication-es.md)
+
 Browsers sign in through the `/login` form and get a session cookie, valid for eight hours or until
 sign-out, which ends it on the server. Clients
 that do not ask for HTML (`curl`, monitors) use HTTP Basic Auth. Both follow the same rule,

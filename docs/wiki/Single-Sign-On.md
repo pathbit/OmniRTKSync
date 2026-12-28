@@ -1,6 +1,6 @@
 # Single sign-on: signing in through an identity provider
 
-English | [Português (Brasil)](Single-Sign-On-pt-BR.md)
+English | [Português (Brasil)](Single-Sign-On-pt-BR.md) | [Español](Single-Sign-On-es.md)
 
 The dashboard can accept a second way in: an identity provider you already run — Google Workspace,
 Microsoft Entra ID, Okta, Keycloak — through **OpenID Connect**, or SAML 2.0 in an image built with

@@ -1,6 +1,6 @@
 # Gateway variants
 
-English | [Português (Brasil)](Gateway-Variants-pt-BR.md)
+English | [Português (Brasil)](Gateway-Variants-pt-BR.md) | [Español](Gateway-Variants-es.md)
 
 OmniRTKSync opens the gateway's `storage.sqlite` read-write: it writes only `provider_connections`
 and reads `combos`, `api_keys`, `key_value` and, when they exist, the proxy tables. It decrypts and

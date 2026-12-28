@@ -1,6 +1,6 @@
 # OmniRTKSync · OmniRoute Universal Token & Connection Synchronizer
 
-English | [Português (Brasil)](README.pt-BR.md)
+English | [Português (Brasil)](README.pt-BR.md) | [Español](README.es.md)
 
 [![CI](https://github.com/pathbit/OmniRTKSync/actions/workflows/ci.yml/badge.svg)](https://github.com/pathbit/OmniRTKSync/actions/workflows/ci.yml)
 [![Release and Docker Package](https://github.com/pathbit/OmniRTKSync/actions/workflows/release.yml/badge.svg)](https://github.com/pathbit/OmniRTKSync/actions/workflows/release.yml)

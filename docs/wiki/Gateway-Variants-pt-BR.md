@@ -1,6 +1,6 @@
 # Variantes de gateway
 
-[English](Gateway-Variants.md) | Português (Brasil)
+[English](Gateway-Variants.md) | Português (Brasil) | [Español](Gateway-Variants-es.md)
 
 O OmniRTKSync abre o `storage.sqlite` do gateway para leitura e escrita: grava só em
 `provider_connections` e lê `combos`, `api_keys`, `key_value` e, quando existem, as tabelas de
@@ -30,7 +30,7 @@ consegue gravar o arquivo.
 ```
 
 **Imagem.** `cheaperinference/omniroute` (Docker Hub) e `ghcr.io/cheaper-inference/omniroute` são
-os nomes oficiais. Os composes de exemplo fixam a `3.8.56`: o schema do gateway muda entre
+os nomes oficiais. Os composes de exemplo fixam a `3.8.56`: o esquema do gateway muda entre
 releases, e só essa foi testada. O nome antigo `diegosouzapw/omniroute` ainda recebe toda release
 com o mesmo digest; o espelho `ghcr.io/diegosouzapw/omniroute` tem fim anunciado para 30/06/2027.
 
@@ -116,7 +116,7 @@ gateway, ele recusa e diz o motivo:
 | `--status` | Imprime `[ERROR] <motivo>` e sai com `1` |
 | `--once` | Imprime `[ERROR] Could not read or update the SQLite database: <motivo>` e sai com `1` |
 | Daemon | Registra `[FAILURE] <motivo> Cycle skipped: nothing was written.` uma vez e segue rodando sem ler nem gravar. Só no último caso da tabela acima ele espera, registrando `Waiting for the gateway to create the database at: <DB_PATH>`: o gateway pode ainda estar subindo |
-| `/healthz` | Responde `503 DATABASE_NOT_READY`, também quando o arquivo é legível mas não gravável pelo usuário do contêiner. Todos os corpos estão em [Troubleshooting](Troubleshooting.md) |
+| `/healthz` | Responde `503 DATABASE_NOT_READY`, também quando o arquivo é legível mas não gravável pelo usuário do contêiner. Todos os corpos estão em [Solução de problemas](Troubleshooting-pt-BR.md) |
 
 Medido, com `DATA_DIR` e `LOG_DIR` fora da pasta do gateway: o banco do gomniroute ficou byte a
 byte igual depois de `--status`, dois `--once` e 20 s de daemon; com o omniroute-rust nada foi
@@ -146,5 +146,5 @@ Ao vivo em 25/12/2026, em Docker, com dados falsos e sem rota de saída, usando 
 mais as mudanças que esta página descreve, contra as versões da tabela; as renovações rodaram
 contra um endpoint de token falso. Não medido: nenhum provedor real; versões do OmniRoute
 diferentes da 3.8.56, e o OmniRoute em amd64; o heterion-router nativo em arm64 (o release não tem
-binário Linux arm64); a descoberta de credenciais do host pela montagem do home do exemplo;
-execuções longas sob carga; os painéis web dos próprios gateways.
+binário Linux arm64); a descoberta de credenciais do host pela montagem da pasta do usuário do
+exemplo; execuções longas sob carga; os painéis web dos próprios gateways.

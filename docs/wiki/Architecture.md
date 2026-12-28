@@ -1,5 +1,7 @@
 # Architecture
 
+English | [Português (Brasil)](Architecture-pt-BR.md) | [Español](Architecture-es.md)
+
 OmniRTKSync is a sidecar. It shares the OmniRoute SQLite file through a Docker volume and repairs the
 state the gateway keeps about its own connections.
 

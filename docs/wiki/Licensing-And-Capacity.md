@@ -1,6 +1,6 @@
 # Licensing and capacity: how many subscriptions for how many developers
 
-English | [Português (Brasil)](Licensing-And-Capacity-pt-BR.md)
+English | [Português (Brasil)](Licensing-And-Capacity-pt-BR.md) | [Español](Licensing-And-Capacity-es.md)
 
 The question always arrives as arithmetic. *We are twelve developers — how many
 Max plans do we buy?* It sounds like a division, and it is. The trouble is that

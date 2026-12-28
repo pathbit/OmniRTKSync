@@ -1,6 +1,6 @@
 # OmniRTKSync · OmniRoute Universal Token & Connection Synchronizer
 
-[English](README.md) | Português (Brasil)
+[English](README.md) | Português (Brasil) | [Español](README.es.md)
 
 [![CI](https://github.com/pathbit/OmniRTKSync/actions/workflows/ci.yml/badge.svg)](https://github.com/pathbit/OmniRTKSync/actions/workflows/ci.yml)
 [![Release and Docker Package](https://github.com/pathbit/OmniRTKSync/actions/workflows/release.yml/badge.svg)](https://github.com/pathbit/OmniRTKSync/actions/workflows/release.yml)
@@ -10,20 +10,22 @@
 
 O **OmniRTKSync** mantém funcionando as contas de um gateway [OmniRoute](https://github.com/cheaper-inference/OmniRoute).
 Ele renova tokens OAuth antes do vencimento, reescreve datas de validade que o gateway não
-consegue ler, remove travas de limite já vencidas e mostra por que cada conta foi ou não renovada.
+consegue ler, remove travas de rate limit já vencidas e mostra por que cada conta foi ou não
+renovada.
 
 Projetos irmãos: [9RTKSync](https://github.com/pathbit/9RTKSync) para o 9Router e
 [LiteLlmRTKSync](https://github.com/pathbit/LiteLlmRTKSync) para o LiteLLM.
 
 ## Recursos
 
-- **Schema nativo.** Trabalha direto na tabela `provider_connections` do `storage.sqlite` do
+- **Esquema nativo.** Trabalha direto na tabela `provider_connections` do `storage.sqlite` do
   gateway, inclusive com credenciais que o gateway cifra (`enc:v1`). O caminho é detectado quando
-  `DB_PATH` está vazio.
-- **Renovação OAuth.** Contas Google Antigravity, e as do Gemini CLI mantidas de um gateway antigo,
-  são renovadas 15 minutos antes do vencimento (`REFRESH_MARGIN`). Chaves de API do host são
+  `DB_PATH` não está definido.
+- **Renovação OAuth.** Contas Google Antigravity, e as do Gemini CLI mantidas de um gateway mais
+  antigo, são renovadas 15 minutos antes do vencimento (`REFRESH_MARGIN`). Chaves de API do host são
   comparadas, nunca gravadas.
-- **Travas de limite.** Um `rate_limited_until` vencido é removido; um limite em curso não é mexido.
+- **Travas de rate limit.** Um `rate_limited_until` vencido é removido; um limite em curso não é
+  mexido.
 - **Painel.** Renderizado no servidor, na porta `9090` do contêiner, publicado em
   `127.0.0.1:9092`.
 
@@ -48,7 +50,7 @@ Quais forks e reescritas do OmniRoute funcionam, o nome da imagem e de onde vem 
 
 Usuário `admin` (ou `DASHBOARD_USER`), senha `DASHBOARD_PASSWORD` do `.env`. Não existe senha de
 fábrica: com ela vazia, leia a credencial de recuperação e defina uma senha na tela
-([Authentication](docs/wiki/Authentication.md), em inglês):
+([Autenticação](docs/wiki/Authentication-pt-BR.md)):
 
 ```bash
 docker exec omnirtk-sync cat /app/data/.dashboard_recovery
@@ -68,8 +70,8 @@ acrescentar o sincronizador a um gateway que você já roda, copie o serviço `o
 
 ## Documentação
 
-Comece pela [página inicial da wiki](docs/wiki/Home.md) (em inglês): instalação, todas as variáveis
-de ambiente, painel, login, log e solução de problemas. Vindo da 1.1.0: leia
+Comece pela [página inicial da wiki](docs/wiki/Home-pt-BR.md): instalação, todas as variáveis de
+ambiente, o painel, o login, os logs e a solução de problemas. Vindo da 1.1.0: leia
 [Atualizando para a 1.2.0](docs/wiki/Docker-Deployment-pt-BR.md#atualizando-para-a-120).
 
 ## Desenvolvimento
@@ -91,8 +93,7 @@ OmniRTKSync --once --db-path /path/to/storage.sqlite
 OmniRTKSync --daemon --db-path /path/to/storage.sqlite
 ```
 
-O `docker-compose.test.yml` é uma bancada viva (um gateway real mais o sincronizador). Para conferir uma imagem construída: `pip install ".[test]"`,
-`docker build -t omnirtksync:test .` e
+O `docker-compose.test.yml` é uma bancada viva (um gateway real mais o sincronizador). Para conferir uma imagem construída: `pip install ".[test]"`, `docker build -t omnirtksync:test .` e
 `TEST_DOCKER_IMAGE=omnirtksync:test python3 -m unittest tests/test_container.py`.
 
 Ferramentas de agente: [recursos do AgentDevKit](.pbai4devs/README.md),
@@ -100,11 +101,11 @@ Ferramentas de agente: [recursos do AgentDevKit](.pbai4devs/README.md),
 
 ## Como contribuir
 
-- `main` é o único ramo e é protegido: abra um pull request a partir de um fork e aguarde o CI.
+- `main` é o único branch e é protegido: abra um pull request a partir de um fork e aguarde o CI.
 - Os commits levam a identidade da pessoa que contribui. Agentes de código nunca assinam commits nem
   acrescentam atribuição de agente.
-- Relate bugs e peça provedores nas [Issues](https://github.com/pathbit/OmniRTKSync/issues).
-- Gateway original: [OmniRoute on GitHub](https://github.com/cheaper-inference/OmniRoute).
+- Relate bugs e peça provedores nas [Issues do GitHub](https://github.com/pathbit/OmniRTKSync/issues).
+- Gateway original: [OmniRoute no GitHub](https://github.com/cheaper-inference/OmniRoute).
 
 ## Licença
 
