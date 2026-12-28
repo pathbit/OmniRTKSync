@@ -2046,7 +2046,13 @@ class LocalProvider:
                 ["API key is encrypted (enc:v1) and the key in use cannot decrypt it: local instance not probed"],
             )
 
-        models, probe_error = self.discover_models(self._base_url(conn), conn.get("apiKey") or "")
+        base_url = self._base_url(conn)
+        if not base_url:
+            # Nothing was asked of anyone, so no verdict is written: a row with no
+            # credential and no address may be served by the gateway's own settings.
+            return False, None, ["No address stored for this connection: not checked"]
+
+        models, probe_error = self.discover_models(base_url, conn.get("apiKey") or "")
         # A recovery also retires the unreachable verdict an earlier probe wrote.
         recovered = {"credentialState": "valid"} if conn.get("credentialState") == "unreachable" else {}
 
