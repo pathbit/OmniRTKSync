@@ -12,11 +12,12 @@ directory (`load_dotenv` never overwrites a variable that is already set).
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `DB_PATH` | auto-detected | Path to the OmniRoute SQLite file. When unset, the first existing candidate wins: `/app/data/storage.sqlite`, `/app/data/data.sqlite`, `/app/data/storage.sqlite`, `~/.omniroute/data/storage.sqlite`, `~/.omniroute/data.sqlite`. |
-| `HOST_HOME` | auto-detected | Host home directory mounted into the container. Falls back to `/root/host`, then `/host`, then the process home. |
-| `DATA_DIR` | — | Base directory for the panel's own state files (`.dashboard_auth.json`, `.dashboard_recovery`, `ui_prefs.sqlite`). Defaults to the directory holding `DB_PATH`. |
+| `DB_PATH` | auto-detected | Path to the OmniRoute SQLite file. When unset, the first existing candidate wins: `/app/data/storage.sqlite`, `/app/data/data.sqlite`, then `.omniroute/data/storage.sqlite`, `.omniroute/storage.sqlite` and `.omniroute/data.sqlite` under `HOST_HOME`. |
+| `HOST_HOME` | auto-detected | Host home directory mounted into the container. A value you set is used as it is: when that folder does not exist, or the container user cannot reach it because it may not traverse a parent folder, no host credential is discovered and the log says so once. A folder it can reach but not open gives no credential and no log line, and neither does a credential file the container user may not read (such a file is usually mode `0600` and owned by your user on the host): on a host whose user is not the uid of the `user:` line, nothing is discovered until that uid is given read access to the files and to the folders above them. Unset, `/root/host` or `/host` is used when it exists, otherwise the process home. The example mounts it at `/host`: a container user other than root cannot enter `/root`, so a home mounted under it is never read. |
+| `DATA_DIR` | — | Base directory for the panel's own state files (`ui_prefs.sqlite`, with the panel credentials and preferences, and `.dashboard_recovery`). Defaults to the directory holding `DB_PATH`. |
 | `ANTIGRAVITY_TOKEN_PATH` | — | Extra path to an Antigravity/Gemini credential file, searched before the built-in list. |
-| `MODULE` | `all` | Which combos to sync: `all`, `antigravity`, `oauth`, `gemini`. |
+| `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | — | OAuth client used to renew Google accounts, when neither the connection nor the host login carries one. |
+| `ANTIGRAVITY_CLIENT_ID`/`_SECRET`, `GEMINI_CLI_CLIENT_ID`/`_SECRET` | — | A pair per tool, which wins over `GOOGLE_CLIENT_*`. |
 
 ---
 
@@ -26,9 +27,7 @@ directory (`load_dotenv` never overwrites a variable that is already set).
 | :--- | :--- | :--- |
 | `OMNIROUTE_URL` | `http://127.0.0.1:20128` | Base URL of the OmniRoute gateway, used by `/healthz` and by the **Test connection** button. |
 
-The gateway probe result is cached for 30 seconds. Without that cache, every Docker health check
-would pay an outbound HTTP call of up to 3 seconds — which is what used to make the probe time
-out and produce `BrokenPipeError` in the logs.
+The gateway probe result is cached for 30 seconds.
 
 ---
 
@@ -38,11 +37,11 @@ out and produce `BrokenPipeError` in the logs.
 | :--- | :--- | :--- |
 | `SYNC_INTERVAL` | `300` | Seconds between synchronization passes. |
 | `REFRESH_MARGIN` | `900` | Seconds of remaining validity below which a token is renewed. |
-| `CRON_INTERVAL` | inherits `SYNC_INTERVAL` | Dedicated interval for the scheduler, when you want it to differ from the sync pass. |
+| `CRON_INTERVAL` | inherits `SYNC_INTERVAL` | Overrides `SYNC_INTERVAL` when set. There is one loop, and this is its interval. |
 | `CRON_ENABLED` | `1` | `0` disables the automatic scheduler entirely. Synchronization then only happens on a manual trigger (`--once`, the **Sync now** button, or `POST /api/sync`). |
-| `CREDENTIAL_CHECK_ENABLED` | `1` | Asks each provider whether the stored credential is still accepted. `0` turns the live check off and the panel falls back to reporting `Not checked`. |
+| `CREDENTIAL_CHECK_ENABLED` | `1` | Asks each provider whether the stored credential is still accepted. `0` turns the live check off and the panel falls back to reporting `Not checked`. The credential goes only to the address it is stored for: when that address redirects, also to itself (`http` to `https`, a trailing slash), the key does not follow and the check reports `unreachable` with `Redirected: the credential is not sent to another address`. Store the final address in the connection. |
 | `CREDENTIAL_CHECK_TIMEOUT` | `8` | Seconds allowed per credential probe. |
-| `STORAGE_ENCRYPTION_KEY` | unset | The same key the gateway uses to encrypt credentials at rest (`enc:v1`, AES-256-GCM). When set, stored credentials are decrypted for the live check and renewed tokens are written back encrypted. When unset, an encrypted credential is reported as *not verifiable from here* and writes stay in clear text, as the gateway does. |
+| `STORAGE_ENCRYPTION_KEY` | *(empty)* | The key the gateway encrypts credentials with (`enc:v1`, AES-256-GCM). Empty is allowed: the key is then read from `server.env`, then `.env`, in the folder of `DB_PATH`, where the gateway writes the one it generates. Never invent a key for an existing volume. With no key found, an encrypted credential is not replaced and nothing is sent to the provider. See [Gateway Variants](Gateway-Variants.md). |
 
 > **A token is only renewed inside the margin.** With the defaults, a token with 24 minutes left
 > is *not* renewed, because 24 min > 15 min. That is correct behavior, not a failure — the
@@ -56,7 +55,9 @@ out and produce `BrokenPipeError` in the logs.
 | :--- | :--- | :--- |
 | `ENABLE_WEB_DASHBOARD` | `1` | `0` runs the synchronizer headless, with no HTTP server at all. |
 | `WEB_HOST` | `0.0.0.0` | Listen interface **inside** the container. Keep the published port bound to `127.0.0.1` on the host. |
-| `WEB_PORT` | `9090` | Internal port. Identical in both synchronizers; the published host port is what differs (`9092` here, `9091` for 9RTKSync). |
+| `WEB_PORT` | `9090` | Internal port. Identical in the three synchronizers; the published host port is what differs (`9092` here, `9091` for 9RTKSync, `9093` for LiteLlmRTKSync). |
+| `ALLOWED_HOSTS` | *(empty)* | Extra names the panel answers to, comma separated (`*` accepts any). IP addresses, names without a dot and the single sign-on public address are always accepted; any other `Host` receives `421`. |
+| `TRUSTED_PROXIES` | *(empty)* | Reverse proxies whose `X-Forwarded-For` is believed, as addresses or networks (`172.18.0.0/16`), so the attempt ceiling counts the visitor and not the proxy. |
 
 ---
 
@@ -66,12 +67,12 @@ out and produce `BrokenPipeError` in the logs.
 | :--- | :--- | :--- |
 | `DASHBOARD_USER` | `admin` | Panel user. |
 | `DASHBOARD_PASSWORD` | *(empty)* | Panel password. Left empty, the first sign-in uses the recovery credential generated on first boot. |
-| `DASHBOARD_RECOVERY_HASH` | generated | Break-glass credential: sign in as `admin` with this value as the password. When unset, a random value is generated on first boot, stored with mode `0600` and written once to the log. |
+| `DASHBOARD_RECOVERY_HASH` | generated | Break-glass credential: sign in as `admin` with this value as the password. When unset, a random value is generated on first boot, stored with mode `0600`; the log names the file, never the value. |
 
-**Headless mode.** Setting `DASHBOARD_USER` and/or `DASHBOARD_PASSWORD` makes the environment the
-source of truth: the `.dashboard_auth.json` file written by the screen is ignored, and changing
-the password from the panel answers `409 Conflict`. Comment both variables out to hand control
-back to the dashboard.
+**Headless mode.** Setting `DASHBOARD_PASSWORD` makes the environment the source of truth: the
+credentials saved from the screen are ignored, and the panel refuses to change the password
+(`POST /api/change-password` answers `409 Conflict`). Leave it empty to hand control back to the
+dashboard.
 
 Full rules in [Authentication](Authentication.md).
 
@@ -81,7 +82,7 @@ Full rules in [Authentication](Authentication.md).
 
 | Variable | Default | Description |
 | :--- | :--- | :--- |
-| `LOG_DIR` | `<DB_PATH dir>/logs` | Directory for log files. Falls back to `~/.omnirtksync/logs`. |
+| `LOG_DIR` | `<DB_PATH dir>/logs` | Directory for log files. Unset, it falls back to `~/.omnirtksync/logs` when the folder of `DB_PATH` is not writable. The example compose sets `/app/logs`, where it mounts the log volume. |
 | `LOG_RETENTION_DAYS` | `30` | Days before rotated files are purged. Minimum `1`. |
 | `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING` or `ERROR`. |
 | `LOG_TO_STDOUT` | `1` | `0` stops mirroring events on the container stdout. |
@@ -95,9 +96,9 @@ Details in [Logging](Logging.md).
 Command-line flags take precedence over the environment for a single run:
 
 ```bash
-OmniRTKSync --status  --db-path /path/to/data.sqlite
-OmniRTKSync --once    --db-path /path/to/data.sqlite
-OmniRTKSync --daemon  --db-path /path/to/data.sqlite --interval 60 --margin 1200 --port 9090
+OmniRTKSync --status  --db-path /path/to/storage.sqlite
+OmniRTKSync --once    --db-path /path/to/storage.sqlite
+OmniRTKSync --daemon  --db-path /path/to/storage.sqlite --interval 60 --margin 1200 --port 9090
 OmniRTKSync --daemon  --no-web
 ```
 
@@ -114,7 +115,7 @@ environment:
   - SYNC_INTERVAL=60
   - REFRESH_MARGIN=1200
   - ENABLE_WEB_DASHBOARD=0
-  - LOG_DIR=/app/data/logs
+  - LOG_DIR=/app/logs
   - LOG_RETENTION_DAYS=90
   - LOG_TO_STDOUT=0
 # The image ships a HEALTHCHECK that probes /healthz, which only the dashboard

@@ -107,7 +107,7 @@ counts stays an open measurement.
 | `T_in` | **uncached** input tokens per request | tokens | measured below — API path only |
 | `T_tot` | **total** input tokens per request | tokens | measured below — subscription path |
 | `T_out` | output tokens per request | tokens | measured below |
-| `W_h` | quota reset window | hours | published: 5 h (Anthropic, Codex). The two-hour per-family reset observed on Antigravity is **a log observation**, not a published window `[FONTE: pathbit-ai-for-devs/0002_claude_gravity_utilizando_9router/article/ARTICLE.md:689]` |
+| `W_h` | quota reset window | hours | published: 5 h (Anthropic, Codex). The two-hour per-family reset observed on Antigravity is **a log observation**, not a published window `[FONTE: pathbit-ai-for-devs/0002_claude_gravity_utilizando_9router/article/ARTICLE.md:839]` |
 | `F` | slack | dimensionless | an operations decision; 0.30 in every table here |
 | `C_window` | capacity of **one** licence inside `W_h` | tokens or requests | **not published** — measure it, see below |
 
@@ -283,45 +283,45 @@ worth naming each link, because the field names differ at every step.
 `rate_limited_until TEXT` on `provider_connections` — or as `rateLimitedUntil`
 inside the JSON `data` column on installs migrated from the single-column schema.
 `get_all_connections` projects both onto one key, `rateLimitedUntil`
-(`src/omni_rtksync/gateway.py:193`). `ConnectionRecord.rate_limit_active`
-reads it as **a deadline, not a flag** (`src/omni_rtksync/models.py:157-169`) — it
+(`src/omni_rtksync/gateway.py`). `ConnectionRecord.rate_limit_active`
+reads it as **a deadline, not a flag** (`src/omni_rtksync/models.py`) — it
 holds the instant the provider's window reopens, so treating the field's mere
 presence as "limited" left a connection yellow forever after its first 429.
 When the deadline is still in the future, `health_status` returns
 `rate_limited`, which the panel paints as the **Rate limited** badge in the
-health column of the connections table (`src/omni_rtksync/i18n.py:92`,
-`src/omni_rtksync/render.py:36`). See [Dashboard](Dashboard.md) for where that
+health column of the connections table (key `health.rate_limited` in `src/omni_rtksync/locales/en.json`,
+`HEALTH_PRESENTATION` in `src/omni_rtksync/render.py`). See [Dashboard](Dashboard.md) for where that
 column sits.
 
 **The counter that closes the loop.** When the deadline passes, the sync clears
 the hold and records the action as `Trava de rate limit vencida removida`
-(`src/omni_rtksync/cli.py:143-149`). Those entries accumulate in the scheduler
+(`OmniSyncEngine._sync_all_locked`, `src/omni_rtksync/cli.py`). Those entries accumulate in the scheduler
 **Logs** modal, one per cycle. Counting them per account per day for a week is
 the only evidence that actually settles whether `L` was right: an account that
 gets held every day is undersized; an account that never gets held is slack you
 can put more people on. Everything before this section is projection.
 
 **The headcount.** The metric cards carry **OAuth accounts** and **API keys**
-(`src/omni_rtksync/i18n.py:35-36`). The first is the `L` of the terms-of-use
+(keys `metric.oauth_accounts` and `metric.api_keys` in `src/omni_rtksync/locales/en.json`). The first is the `L` of the terms-of-use
 section below — accounts with their own account holder. The second is the
 API-key path, which is sized by tier rather than by seat.
 
 **The cheapest lever.** **Registered combos** and the **Resilience combos**
 section list each combo and its model cascade, read from OmniRoute's `combos`
 table as `name`, `kind` and `models`
-(`src/omni_rtksync/gateway.py:449-473`). This matters more than it looks:
+(`get_all_combos` in `src/omni_rtksync/gateway.py`). This matters more than it looks:
 quota can be exhausted **per model family** while the account itself stays
 healthy. During an Antigravity block, every Gemini-family model returned 503
 while Claude and the open-weight models on the same account kept answering
-`[FONTE: pathbit-ai-for-devs/0002_claude_gravity_utilizando_9router/article/ARTICLE.md:684-720]`.
+`[FONTE: pathbit-ai-for-devs/0002_claude_gravity_utilizando_9router/article/ARTICLE.md:834-870]`.
 A fallback combo that crosses families therefore multiplies effective capacity
 **without buying a licence** — and it is the only lever here that does not run
 into the terms-of-use limit below. The install inspected had **0 combos**
 registered — the count command and its full output are in the quota-subsystem
 section below.
 
-**Automation.** `/api/status` returns `connectionsCount` and `combosCount`
-(`src/omni_rtksync/web.py:401-412`), and the command line prints the same
+**Automation.** `POST /api/test-gateway` returns `connectionsCount` and `combosCount`
+(`handle_test_gateway` in `src/omni_rtksync/web.py`), and the command line prints the same
 inventory:
 
 ```bash
@@ -332,7 +332,7 @@ The product tries five paths, in this order, and takes the first that exists:
 `/app/data/storage.sqlite`, `/app/data/data.sqlite`,
 `~/.omniroute/data/storage.sqlite`, `~/.omniroute/storage.sqlite`,
 `~/.omniroute/data.sqlite`
-`[FONTE: src/omni_rtksync/config.py:221-227]`. So the `data/` segment is not
+`[FONTE: src/omni_rtksync/config.py, Settings.from_env]`. So the `data/` segment is not
 required — it simply comes first. Write the path your install actually has; on
 a container install that is the first, on a local one usually the third.
 
@@ -345,12 +345,11 @@ synchronizer reads credential health; it is not a metering product.
 `provider_connections` also carries `backoff_level INTEGER DEFAULT 0`
 `[FONTE: schema lido de diegosouzapw/omniroute:latest em execução, 2026-09-12]`.
 The sync clears `rate_limited_until` when the deadline passes
-(`src/omni_rtksync/gateway.py:376-378`) but **never resets `backoff_level`** —
-there is no occurrence of the string anywhere under `src/`. The sibling project
+(`update_connection_health` in `src/omni_rtksync/gateway.py`) but **never resets `backoff_level`**.
+The sibling project
 9RTKSync does zero its equivalent when it clears the hold
-`[FONTE: 9RTKSync/src/nine_rtksync/normalizer.py:87 — `data["backoffLevel"] = 0`]`.
-Whether OmniRoute decays the level on its own is `[A VERIFICAR: leia o
-tratamento de backoff_level no fonte do gateway]`. It is recorded here because a
+`[FONTE: 9RTKSync/src/nine_rtksync/normalizer.py, normalize_connection_data — `data["backoffLevel"] = 0`]`.
+Whether OmniRoute decays the level on its own was not checked. It is recorded here because a
 stale backoff level would make an account look more saturated than it is, which
 is precisely the kind of error this page exists to avoid.
 
@@ -483,8 +482,7 @@ is worth exactly that much.
 
 `provider_quota_state` — the table that carries `token_limit`, the absolute
 number — is still at 0. Whether OmniRoute ever writes it, and from which upstream
-response, is `[A VERIFICAR: leia no fonte do gateway quem escreve em
-provider_quota_state, e se depende de um plano declarado em provider_plans]`.
+response, was not checked.
 This synchronizer reads none of these tables: `git grep -n
 'quota_snapshots\|provider_quota_state' -- src/` returns nothing.
 
@@ -610,8 +608,7 @@ in as many words: *"This does not restrict how customers provision and manage
 their own API keys … for use by the customer's own authorized users."*
 
 For **Google AI Pro / Antigravity** and for **OpenAI** plans, the equivalent
-terms were not read. `[A VERIFICAR: leia os termos de assinatura de cada um e
-cite URL + data, como foi feito acima com a Anthropic]`. Do not assume symmetry
+terms were not read. Do not assume symmetry
 between vendors.
 
 One operational consequence, since it is the natural shape of any gateway with
@@ -650,7 +647,7 @@ not a shortage of quota: `expires_at` is a TEXT column that OmniRoute reads with
 `new Date(...)`, so a numeric epoch written as text becomes an invalid date, the
 gateway concludes the connection has no known expiry, and proactive renewal
 stops for that connection. The synchronizer writes ISO-8601 there, the gateway's
-own native format (`src/omni_rtksync/gateway.py:209-243`). **Neither clock
+own native format (`update_connection` in `src/omni_rtksync/gateway.py`). **Neither clock
 belongs in the capacity formula.** [Upstream Fixes](Upstream-Fixes.md) has the
 gateway-side story of that parsing bug.
 
@@ -854,48 +851,48 @@ vale mais que contar cadeiras.
 **O sinal de saturação.** O OmniRoute grava a trava na coluna
 `rate_limited_until` de `provider_connections`, ou como `rateLimitedUntil` dentro
 da coluna JSON `data` em instalações migradas. O `get_all_connections` projeta as
-duas numa chave só, `rateLimitedUntil` (`src/omni_rtksync/gateway.py:193`), e
+duas numa chave só, `rateLimitedUntil` (`src/omni_rtksync/gateway.py`), e
 `ConnectionRecord.rate_limit_active` a lê como **prazo, não bandeira**
-(`src/omni_rtksync/models.py:157-169`): ela guarda o instante em que a janela do
+(`src/omni_rtksync/models.py`): ela guarda o instante em que a janela do
 provedor reabre, e tratar a presença do campo como "limitada" deixava a conexão
 amarela para sempre depois do primeiro 429. Com o prazo no futuro, o
 `health_status` vira `rate_limited` e a tela pinta o badge **Rate limit** na
-coluna de saúde da tabela de conexões (`src/omni_rtksync/i18n.py:206`,
-`src/omni_rtksync/render.py:36`). Onde essa coluna fica: [Dashboard](Dashboard.md).
+coluna de saúde da tabela de conexões (chave `health.rate_limited` em `src/omni_rtksync/locales/pt.json`,
+`HEALTH_PRESENTATION` em `src/omni_rtksync/render.py`). Onde essa coluna fica: [Dashboard](Dashboard.md).
 
 **O contador que fecha o laço.** Vencido o prazo, o sincronizador limpa a trava e
 registra `Trava de rate limit vencida removida`
-(`src/omni_rtksync/cli.py:143-149`). Essas entradas se acumulam no modal de
+(`OmniSyncEngine._sync_all_locked`, `src/omni_rtksync/cli.py`). Essas entradas se acumulam no modal de
 **Logs** do agendador. Contá-las por conta por dia durante uma semana é a única
 evidência que de fato fecha a conta: conta que trava todo dia está
 subdimensionada, conta que nunca trava é folga que absorve mais gente. Todo o
 resto desta página é projeção.
 
 **O headcount.** Os cartões de métrica trazem **Contas OAuth** e **Chaves de
-API** (`src/omni_rtksync/i18n.py:149-150`). O primeiro é o `L` da seção de
+API** (chaves `metric.oauth_accounts` e `metric.api_keys` em `src/omni_rtksync/locales/pt.json`). O primeiro é o `L` da seção de
 termos de uso; o segundo é o caminho dimensionado por tier.
 
 **A alavanca mais barata.** **Combos registrados** e a seção **Combos de
 resiliência** listam cada combo e sua cascata de modelos, lidos da tabela
 `combos` do OmniRoute como `name`, `kind` e `models`
-(`src/omni_rtksync/gateway.py:449-473`). A quota pode se esgotar **por família
+(`get_all_combos` em `src/omni_rtksync/gateway.py`). A quota pode se esgotar **por família
 de modelo** com a conta seguindo saudável: durante um bloqueio do Antigravity,
 todos os modelos da família Gemini devolveram 503 enquanto os Claude e os de
 peso aberto da mesma conta continuaram respondendo `[FONTE:
-pathbit-ai-for-devs/0002_claude_gravity_utilizando_9router/article/ARTICLE.md:684-720]`.
+pathbit-ai-for-devs/0002_claude_gravity_utilizando_9router/article/ARTICLE.md:834-870]`.
 Um combo de fallback que atravessa famílias multiplica a capacidade efetiva
 **sem comprar licença**, e é a única alavanca aqui que não esbarra no limite de
 termos de uso. A instalação inspecionada tinha **0 combos** registrados — o
 comando de contagem e a saída completa estão na seção do subsistema de quota.
 
-**Automação.** O `/api/status` devolve `connectionsCount` e `combosCount`
-(`src/omni_rtksync/web.py:401-412`), e `omnirtksync --status --db-path
+**Automação.** O `POST /api/test-gateway` devolve `connectionsCount` e `combosCount`
+(`handle_test_gateway` em `src/omni_rtksync/web.py`), e `omnirtksync --status --db-path
 ~/.omniroute/data/storage.sqlite` imprime o mesmo inventário. O produto tenta
 cinco caminhos, nesta ordem, e fica com o primeiro que existir:
 `/app/data/storage.sqlite`, `/app/data/data.sqlite`,
 `~/.omniroute/data/storage.sqlite`, `~/.omniroute/storage.sqlite`,
 `~/.omniroute/data.sqlite`
-`[FONTE: src/omni_rtksync/config.py:221-227]`. Ou seja, o `data/` do meio não é
+`[FONTE: src/omni_rtksync/config.py, Settings.from_env]`. Ou seja, o `data/` do meio não é
 exigido — ele só vem antes. Escreva o caminho que a sua instalação realmente
 tem: num contêiner é o primeiro, numa instalação local costuma ser o terceiro.
 
@@ -906,12 +903,10 @@ sincronizador lê saúde de credencial; não é produto de medição.
 **Uma lacuna, registrada:** `provider_connections` tem também
 `backoff_level INTEGER DEFAULT 0` `[FONTE: schema lido de
 diegosouzapw/omniroute:latest em execução, 2026-09-12]`. O sincronizador limpa
-`rate_limited_until` quando o prazo vence (`src/omni_rtksync/gateway.py:376-378`)
-mas **nunca zera `backoff_level`** — a string não aparece em lugar nenhum sob
-`src/`. O irmão 9RTKSync zera o equivalente ao limpar a trava `[FONTE:
-9RTKSync/src/nine_rtksync/normalizer.py:87 — `data["backoffLevel"] = 0`]`. Se o
-OmniRoute decai o nível sozinho é `[A VERIFICAR: leia o tratamento de
-backoff_level no fonte do gateway]`. Fica anotado porque um nível de backoff
+`rate_limited_until` quando o prazo vence (`update_connection_health` em `src/omni_rtksync/gateway.py`)
+mas **nunca zera `backoff_level`**. O irmão 9RTKSync zera o equivalente ao limpar a trava `[FONTE:
+9RTKSync/src/nine_rtksync/normalizer.py, normalize_connection_data — `data["backoffLevel"] = 0`]`. Se o
+OmniRoute decai o nível sozinho não foi verificado. Fica anotado porque um nível de backoff
 velho faria uma conta parecer mais saturada do que está.
 
 ## O lugar com o formato de `C_janela` — existe, e está parcialmente preenchido
@@ -974,8 +969,7 @@ barra de progresso. É um atalho real, e vale exatamente isso.
 
 O `provider_quota_state`, que é quem carrega o `token_limit` — o número absoluto
 —, continua em 0. Se o OmniRoute chega a escrever ali, e a partir de qual
-resposta do provedor, é `[A VERIFICAR: leia no fonte do gateway quem escreve em
-provider_quota_state, e se depende de plano declarado em provider_plans]`. Este
+resposta do provedor, não foi verificado. Este
 sincronizador não lê nenhuma dessas tabelas: `git grep -n
 'quota_snapshots\|provider_quota_state' -- src/` não devolve nada.
 
@@ -1053,8 +1047,7 @@ and manage their own API keys … for use by the customer's own authorized
 users."*
 
 Para **Google AI Pro / Antigravity** e para os planos da **OpenAI**, os termos
-equivalentes não foram lidos: `[A VERIFICAR: leia os termos de assinatura de cada
-um e cite URL + data, como foi feito com a Anthropic]`. Não presuma simetria
+equivalentes não foram lidos. Não presuma simetria
 entre fornecedores.
 
 Uma consequência operacional, porque é o formato natural de um gateway com todas
@@ -1089,7 +1082,7 @@ cota: `expires_at` é coluna TEXT lida com `new Date(...)`, e um epoch numérico
 gravado como texto vira data inválida, o gateway conclui que a conexão não tem
 expiração conhecida e para de renovar preventivamente. O sincronizador grava
 ISO-8601, o formato nativo do próprio gateway
-(`src/omni_rtksync/gateway.py:209-243`). **Nenhum dos dois relógios entra na
+(`update_connection` em `src/omni_rtksync/gateway.py`). **Nenhum dos dois relógios entra na
 fórmula.** O [Upstream Fixes](Upstream-Fixes.md) conta o lado do gateway nesse bug
 de parsing.
 

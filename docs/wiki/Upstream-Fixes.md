@@ -40,11 +40,15 @@ ISO. The convention existed; the parser just did not accept what those routes co
 applied to numbers, and is exported so `normalizeExpiresAt()` reuses it — an epoch already stored
 self-heals to ISO on the next refresh.
 
+**What this synchronizer does now:** nothing. The bug is in 9Router, the gateway of the sibling
+9RTKSync; OmniRTKSync refuses a database in the 9Router layout
+([Gateway Variants](Gateway-Variants.md)).
+
 ---
 
 ## OmniRoute — numeric epoch expiry broke the token health check
 
-**Upstream PR:** [diegosouzapw/OmniRoute#13444](https://github.com/diegosouzapw/OmniRoute/pull/13444)
+**Upstream PR:** [cheaper-inference/OmniRoute#13444](https://github.com/cheaper-inference/OmniRoute/pull/13444)
 
 `provider_connections.expires_at` / `token_expires_at` are **TEXT** columns, so an epoch always
 reads back as a string. `getEffectiveTokenExpiryMs()` went straight to `new Date()`:
@@ -68,7 +72,12 @@ Two failure modes in `checkConnection()`:
    single-use refresh-token rotations.
 
 **Fix:** extract the numeric/string handling into one exported `parseTokenExpiryMs()` and route
-both call sites through it.
+both call sites through it. OmniRoute 3.8.56, the version tested, renews a connection whose
+`expires_at` is a numeric string.
+
+**What this synchronizer does now:** on every cycle a numeric `expires_at` is rewritten as
+ISO-8601, whether or not a renewal follows, and `token_expires_at` gets the same value when it is
+empty or holds the same number. A renewal writes both columns with the same instant.
 
 ---
 
@@ -76,7 +85,10 @@ both call sites through it.
 
 This project was itself writing `expires_at` as a numeric epoch in text (`str(expires_at_ms)`)
 and `test_status = 'ok'` — a value OmniRoute does not recognise as healthy. Both are fixed; it now
-writes ISO-8601 and `'active'`, the gateway's native formats.
+writes ISO-8601 and `'active'`, the gateway's native formats. It also no longer undoes what the
+gateway decided: `'active'` is not written over `banned`, `expired`, `deactivated` or
+`credits_exhausted`, nor while a rate limit is running, and a token the gateway rotated during
+the cycle is not overwritten.
 
 That is the loop worth naming: the sidecar wrote a shape the gateway could not read, so the
 gateway stopped refreshing, so the sidecar had to do all the refreshing. Fixing one side without

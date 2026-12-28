@@ -2,14 +2,18 @@
 
 *(Versão em português ao final.)*
 
-The panel can accept a second way in: an identity provider you already run — Google Workspace,
-Microsoft Entra ID, Okta, Keycloak — through **OpenID Connect**. It is optional, off by default,
-and it never replaces the local user and password form.
+**Private OIDC providers.** By default, the dashboard connects directly to public HTTPS addresses. For an internal provider, set `OIDC_PRIVATE_ORIGINS` in the service environment to its exact origins, separated by commas (for example, `https://idp.internal:8443`). Include the scheme and any explicit port. Omit the path. Restart the service before testing. HTTP is limited to explicitly listed loopback origins.
 
-> **The local form never leaves the screen.** If the identity provider is unreachable, the panel
-> still opens with the password you set, and the break-glass recovery credential still works. A
-> panel whose only door is somebody else's server is a panel you lose when that server has a bad
-> morning.
+The panel can accept a second way in: an identity provider you already run — Google Workspace,
+Microsoft Entra ID, Okta, Keycloak — through **OpenID Connect**. It is optional and off by default.
+The local user and password form stays unless you turn off **Local login (Username and password)**
+in Settings.
+
+> **Keep the local form on.** With **Local login** off and a provider configured, the form refuses
+> every password, the recovery credential included. HTTP Basic, the door scripts use, then accepts
+> only the recovery credential. If the identity provider is then unreachable, the way back
+> into the form is `SSO_DISABLED=1` in the environment. A panel whose only door is somebody
+> else's server is a panel you lose when that server has a bad morning.
 
 ---
 
@@ -49,7 +53,7 @@ whoever is making the request.
 ## Turning it on
 
 Sign in with your local password, then press **Settings** in the header bar. The window has two
-tabs; the OpenID Connect one is the live one.
+tabs, OpenID Connect and SAML 2.0.
 
 | Field | What goes in it |
 |---|---|
@@ -61,7 +65,8 @@ tabs; the OpenID Connect one is the live one.
 | Scopes | leave `openid email profile` unless you know why not |
 | Allowed domains | `example.com,branch.example.com` |
 | Allowed e-mail addresses | `boss@example.com` |
-| Active provider | switch to OpenID Connect last, once the rest is filled in |
+| Enable OpenID Connect (OIDC) | switch it on last, once the rest is filled in |
+| Local login (Username and password) | leave it on; see the note at the top |
 | Your current panel password | required — see below |
 
 Three of these behave in ways worth knowing about.
@@ -128,20 +133,20 @@ stops a response from one provider being accepted as if it came from another.
 
 In order of how little you have to do:
 
-1. **Just sign in with your password.** The form is right there. This is the answer almost every
-   time, and it is why the form never goes away.
-2. **The recovery credential still works.** `admin` plus the recovery hash gets in whatever the
-   state of the provider, exactly as described in [Authentication](Authentication.md).
-3. **Scripts and monitoring never noticed.** Anything that does not ask for HTML — `curl`, cron,
-   your uptime check — authenticates the way it always did. Federated sign-in only ever applies to
-   the browser door.
+1. **Just sign in with your password.** The form is there while **Local login** is on. This is the
+   answer almost every time, and it is why that switch should stay on.
+2. **The recovery credential still works.** `admin` plus the recovery hash gets in through the
+   same form, so also only while **Local login** is on. See [Authentication](Authentication.md).
+3. **Scripts and monitoring never go through the provider.** Anything that does not ask for HTML —
+   `curl`, cron, your uptime check — authenticates with Basic Auth: with the panel password, or only
+   with the recovery credential while **Local login** is off.
 4. **Switch it off without opening the panel.** Set `SSO_DISABLED=1` in the environment and bring
    the service back up. It beats whatever is in the database, touches nothing, and is reversible by
    removing the variable. Use it when the provider is not merely slow but wrong — sending people to
    the wrong place, or refusing a domain it used to accept.
 
-To turn it off from the screen instead: Settings → Active provider → *Off (password only)* → type
-your panel password → save.
+To turn it off from the screen instead: Settings → switch off **Enable OpenID Connect (OIDC)** and
+**Enable SAML 2.0** → type your panel password → save.
 
 > **One thing that is not a bug.** *Sign out* clears the panel session only. Your session at the
 > identity provider is still open, so the next click on the SSO button may walk straight back in
@@ -157,7 +162,7 @@ or the allowed list would also tell an attacker how far they got; the real reaso
 
 | Checked | Why it is on the list |
 |---|---|
-| Rate limit for the address | the two new routes are public, so they get the same ceiling as the form |
+| Rate limit for the address | the single sign-on routes are public, so they have a ceiling of their own, the size of the form's; a page of another site that embeds one of them gets 403 |
 | State cookie present and its signature intact | without the signature, whoever writes both sides always matches |
 | State in the URL equals state in the cookie | this is what stops login CSRF — being signed into the attacker's account |
 | State not used before | apart from the cookie, the server remembers what it consumed: single use for real |
@@ -172,7 +177,7 @@ or the allowed list would also tell an attacker how far they got; the real reaso
 | E-mail or domain on the allowed list | |
 
 Only then is a session issued — **the same signed cookie** the password form issues, with the same
-eight-hour life and the same properties. There is no second kind of session.
+eight-hour life and the same properties. There is no second kind of session. The allowed list is read again on every request: a person removed from it, or single sign-on switched off, ends that person's open session at once. The session is issued for `sso:<e-mail>`, and a local user name of that form is refused when the panel credentials are saved.
 
 The landing page is a real page with a redirect in it, and not an HTTP redirect: browsers do not
 carry a strict same-site cookie through a redirect chain that started on another site, and you
@@ -206,7 +211,7 @@ In Keycloak, create a SAML client with the panel entity ID at `/sso/saml/metadat
 |---|---|---|
 | Issuer, client ID, public address, allowed lists | the panel preferences database, keys prefixed `sso.` | none of it is secret; it is the same table as the language setting |
 | Client secret | a file with mode `0600` in the data directory | secrets do not belong in a database that the screen reads from |
-| Which provider is active | preferences, one at a time | two providers at once is how a response from one gets accepted as the other |
+| Which sign-in methods are on (OpenID Connect, SAML, local login) | preferences | switches, not secrets |
 | The trip state | a short-lived signed cookie, plus a consumed-state list in memory | it dies in ten minutes and grants nothing on its own |
 
 The data directory is the one the rest of the panel already uses — see `DATA_DIR` in
@@ -218,13 +223,16 @@ The data directory is the one the rest of the panel already uses — see `DATA_D
 # Entrada federada: entrar por um provedor de identidade
 
 O painel pode aceitar uma segunda porta: um provedor de identidade que você já opera — Google
-Workspace, Microsoft Entra ID, Okta, Keycloak — por **OpenID Connect**. É opcional, nasce
-desligada, e nunca substitui o formulário local de usuário e senha.
+Workspace, Microsoft Entra ID, Okta, Keycloak — por **OpenID Connect**. É opcional e nasce
+desligada. O formulário local de usuário e senha fica, a menos que você desligue **Login local
+(Usuário e senha)** nas Configurações.
 
-> **O formulário local nunca sai da tela.** Se o provedor de identidade estiver fora do ar, o painel
-> continua abrindo com a senha que você definiu, e a credencial de recuperação continua entrando.
-> Um painel cuja única porta é o servidor de outra pessoa é um painel que você perde no dia em que
-> aquele servidor amanhece mal.
+> **Deixe o formulário local ligado.** Com **Login local** desligado e um provedor configurado, o
+> formulário recusa qualquer senha, inclusive a credencial de recuperação. O HTTP Basic, a porta
+> que scripts usam, passa a aceitar só a credencial de recuperação. Se o provedor
+> de identidade estiver fora do ar nessa hora, a volta ao formulário é `SSO_DISABLED=1` no ambiente. Um painel cuja
+> única porta é o servidor de outra pessoa é um painel que você perde no dia em que aquele
+> servidor amanhece mal.
 
 ---
 
@@ -249,8 +257,8 @@ cabeçalho é quem faz a requisição.
 
 ## Ligando
 
-Entre com a senha local e clique em **Configurações**, no cabeçalho. A janela tem duas abas; a de
-OpenID Connect é a que funciona.
+Entre com a senha local e clique em **Configurações**, no cabeçalho. A janela tem duas abas,
+OpenID Connect e SAML 2.0.
 
 | Campo | O que vai nele |
 |---|---|
@@ -262,7 +270,8 @@ OpenID Connect é a que funciona.
 | Escopos | deixe `openid email profile` a menos que saiba por que não |
 | Domínios autorizados | `exemplo.com,filial.exemplo.com` |
 | E-mails autorizados | `chefe@exemplo.com` |
-| Provedor ativo | mude para OpenID Connect por último, com o resto preenchido |
+| Habilitar OpenID Connect (OIDC) | ligue por último, com o resto preenchido |
+| Login local (Usuário e senha) | deixe ligado; veja a nota no topo |
 | Sua senha atual do painel | obrigatória — veja abaixo |
 
 Três desses campos se comportam de um jeito que vale conhecer.
@@ -330,20 +339,21 @@ conferência que impede a resposta de um provedor ser aceita como se fosse de ou
 
 Em ordem de quão pouco você precisa fazer:
 
-1. **Entre com a senha, simplesmente.** O formulário está ali. É a resposta quase sempre, e é por
-   isso que ele nunca sai da tela.
-2. **A credencial de recuperação continua valendo.** `admin` mais o hash de recuperação entra
-   qualquer que seja o estado do provedor, como descrito em [Authentication](Authentication.md).
-3. **Scripts e monitoramento nem perceberam.** Tudo que não pede HTML — `curl`, cron, seu
-   monitor de disponibilidade — autentica como sempre autenticou. A entrada federada vale só para a
-   porta do navegador.
+1. **Entre com a senha, simplesmente.** O formulário está ali enquanto **Login local** estiver
+   ligado. É a resposta quase sempre, e é por isso que esse interruptor deve ficar ligado.
+2. **A credencial de recuperação continua valendo.** `admin` mais o hash de recuperação entra pelo
+   mesmo formulário, logo também só com **Login local** ligado. Veja
+   [Authentication](Authentication.md).
+3. **Scripts e monitoramento não passam pelo provedor.** Tudo que não pede HTML — `curl`, cron,
+   seu monitor de disponibilidade — autentica por Basic Auth: com a senha do painel, ou só com a
+   credencial de recuperação enquanto o **Login local** estiver desligado.
 4. **Desligue sem abrir o painel.** Defina `SSO_DISABLED=1` no ambiente e suba o serviço de novo.
    Isso vence o que estiver no banco, não toca em nada, e se desfaz removendo a variável. Use quando
    o provedor não estiver apenas lento, e sim errado — mandando gente para o lugar errado, ou
    recusando um domínio que antes aceitava.
 
-Para desligar pela tela: Configurações → Provedor ativo → *Desligado (só senha)* → digite a senha do
-painel → salvar.
+Para desligar pela tela: Configurações → desligue **Habilitar OpenID Connect (OIDC)** e
+**Habilitar SAML 2.0** → digite a senha do painel → salvar.
 
 > **Uma coisa que não é defeito.** *Sair* apaga apenas a sessão do painel. Sua sessão no provedor de
 > identidade continua aberta, então o clique seguinte no botão de SSO pode entrar direto, sem pedir
@@ -359,7 +369,7 @@ diria ao atacante até onde ele chegou; o motivo real vai para o log.
 
 | Conferido | Por que está na lista |
 |---|---|
-| Teto de tentativas por endereço | as duas rotas novas são públicas, então levam o mesmo teto do formulário |
+| Teto de tentativas por endereço | as rotas do acesso federado são públicas, então têm um teto próprio, do tamanho do do formulário; a página de outro site que embute uma delas recebe 403 |
 | Cookie de estado presente e com assinatura íntegra | sem a assinatura, quem escreve os dois lados casa sempre |
 | Estado da URL igual ao do cookie | é o que impede o CSRF de login — ser autenticado na conta do atacante |
 | Estado ainda não usado | além do cookie, o servidor lembra o que consumiu: uso único de verdade |
@@ -374,7 +384,7 @@ diria ao atacante até onde ele chegou; o motivo real vai para o log.
 | E-mail ou domínio na lista de autorizados | |
 
 Só então a sessão é emitida — **o mesmo cookie assinado** que o formulário de senha emite, com a
-mesma validade de oito horas e as mesmas propriedades. Não existe um segundo tipo de sessão.
+mesma validade de oito horas e as mesmas propriedades. Não existe um segundo tipo de sessão. A lista é lida de novo a cada pedido: tirar a pessoa dela, ou desligar o acesso federado, encerra na hora a sessão que ela tinha aberta. A sessão é emitida para `sso:<e-mail>`, e um nome de usuário local nesse formato é recusado ao salvar as credenciais do painel.
 
 A página de pouso é uma página de verdade com um redirecionamento dentro, e não um redirecionamento
 HTTP: navegadores não carregam um cookie estrito de mesmo site por uma cadeia de redirecionamento
@@ -408,7 +418,7 @@ No Keycloak, crie um cliente SAML com o Entity ID do painel em `/sso/saml/metada
 |---|---|---|
 | Issuer, ID do cliente, endereço público, listas de autorizados | banco de preferências do painel, chaves com prefixo `sso.` | nada disso é segredo; é a mesma tabela do idioma |
 | Segredo do cliente | arquivo de permissão `0600` no diretório de dados | segredo não mora em banco que a tela lê |
-| Qual provedor está ativo | preferências, um por vez | dois provedores ao mesmo tempo é como a resposta de um passa por outro |
+| Quais formas de entrada estão ligadas (OpenID Connect, SAML, login local) | preferências | são interruptores, não segredos |
 | O estado da ida | cookie assinado de vida curta, mais uma lista de estados consumidos em memória | morre em dez minutos e sozinho não dá acesso a nada |
 
 O diretório de dados é o mesmo que o resto do painel já usa — veja `DATA_DIR` em

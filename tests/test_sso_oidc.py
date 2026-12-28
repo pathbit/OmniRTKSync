@@ -218,7 +218,7 @@ class BaseDeSSO(unittest.TestCase):
         with protecao._trava:
             protecao._tentativas.clear()
             protecao._falhas.clear()
-            protecao._desafios.clear()
+            protecao._respondidos.clear()
         with sso._trava:
             sso._descobertas.clear()
             sso._estados_consumidos.clear()
@@ -384,7 +384,7 @@ class TestIdaAoProvedor(BaseDeSSO):
         """Derivar a URL de retorno do cabeçalho `Host` é redirect_uri aberto."""
         ida = self.pede(
             "GET", "/sso/oidc/iniciar",
-            cabecalhos=self.como_navegador({"Host": "atacante.exemplo"}),
+            cabecalhos=self.como_navegador({"Host": "atacante"}),
         )
         parametros = parse_qs(urlparse(ida.cabecalho("Location")).query)
         self.assertEqual(parametros["redirect_uri"], [self.panel_url + "/sso/oidc/callback"])
@@ -456,7 +456,7 @@ class TestVoltaDoProvedor(BaseDeSSO):
         """`redirect_uri` da troca tem de ser o MESMO da ida, e da configuração."""
         ida = self.inicia()
         state, cookie = self.estado_da_ida(ida)
-        self.volta(state, cookie, host="atacante.exemplo")
+        self.volta(state, cookie, host="atacante")
         enviado = self.provedor.pedidos_de_token[0]["campos"]["redirect_uri"]
         self.assertEqual(enviado, [self.panel_url + "/sso/oidc/callback"])
 

@@ -39,6 +39,11 @@ That gives you the arrangement you want with no extra machinery:
 > **One proxy assigned at `scope='account'` for a given connection id = that
 > account always egresses from that address.**
 
+Measured on OmniRoute 3.8.56, that held for a provider on a non-private address,
+and the request failed when the proxy was down. A provider on a private range
+was reached directly, proxy up or stopped. The measurement is in
+[Egress Testing](Egress-Testing.md).
+
 Where rotation *is* involved, `sticky_window_minutes` keeps the same choice for
 a window; the stored default when a scope row is created is **30 minutes**.
 Rotation is the opposite of what you want per account: it makes one account
@@ -162,6 +167,11 @@ proxy, o seletor devolve esse proxy direto, sem consultar rotação. Ou seja:
 
 > **Um proxy vinculado em `scope='account'` para o id de uma conexão = aquela
 > conta sai sempre pelo mesmo endereço.**
+
+Medido no OmniRoute 3.8.56, isso valeu para um provedor em endereço não privado,
+e o pedido falhou com o proxy parado. Um provedor em faixa privada foi alcançado
+direto, com o proxy no ar ou parado. A medição está em
+[Saída de rede](Egress-Testing.md).
 
 Onde há rotação, `sticky_window_minutes` mantém a escolha por uma janela — o
 padrão gravado ao criar a linha do escopo é de **30 minutos**. Rotação é o

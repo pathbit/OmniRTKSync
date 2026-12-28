@@ -33,7 +33,7 @@ covered by `tests/test_logs.py`.
 Another service's logs sharing the same directory are left alone.
 
 ```
-/app/data/logs/
+/app/logs/
   omnirtksync.log                ← active, never purged
   omnirtksync.log.2026-09-11     ← kept (2 days old)
   omnirtksync.log.2026-07-01     ← purged (73 days old, retention 30)
@@ -46,9 +46,10 @@ Another service's logs sharing the same directory are left alone.
 
 ```yaml
 environment:
+  - LOG_DIR=/app/logs
   - LOG_RETENTION_DAYS=90
 volumes:
-  - omnirtksync_logs:/app/data/logs
+  - omnirtksync_logs:/app/logs
 ```
 
 Mount a named volume (or a host path) or the files die with the container, which defeats the
@@ -59,13 +60,13 @@ purpose.
 ## Format
 
 ```
-[2026-09-12 13:46:53] [INFO] [CRON] Cycle triggered (scheduled_interval). Inspecting OAuth account connections...
-[2026-09-12 13:46:53] [INFO] [STATUS] [antigravity · Google Antigravity Pro] Token valid for another 24 min
-[2026-09-12 13:46:53] [INFO] [CRON] Cycle completed in 5ms: 7 accounts evaluated, 0 renewed via OAuth.
-[2026-09-12 13:51:58] [WARNING] [AUTH] Recovery hash generated. To recover access use user 'admin' ...
+[2026-09-12 13:46:53] [INFO] [CRON] Ciclo disparado (scheduled_interval). Inspecionando conexoes de contas OAuth...
+[2026-09-12 13:46:53] [INFO] [OK] [antigravity · Google Antigravity Pro] Token válido por mais 24 min
+[2026-09-12 13:46:53] [INFO] [CRON] Ciclo concluido em 5ms: 7 contas avaliadas, 0 renovadas via OAuth.
+[2026-09-12 13:51:58] [WARNING] [AUTH] Credencial de recuperacao gerada para o usuario 'admin'. Leia com: docker exec <container> cat /app/data/.dashboard_recovery ...
 ```
 
-Prefixes: `CRON`, `STATUS`, `SYNC`, `CURA` (self-healing), `DISCOVERY`, `AUTH`, `ERRO`, `FALHA`.
+Prefixes: `CRON`, `STATUS`, `INFO`, `OK`, `SUCESSO`, `AVISO`, `FALHA`, `DISCOVERY`, `AUTH`, `SSO`, `LOG`.
 
 ---
 
@@ -75,7 +76,7 @@ The file log is **best effort**. If the directory cannot be created or written, 
 starts and prints once to stderr:
 
 ```
-[LOG] File log unavailable at /app/data/logs: [Errno 13] Permission denied
+[LOG] Log em arquivo indisponivel em /app/logs: [Errno 13] Permission denied: '/app/logs/omnirtksync.log'
 ```
 
 A synchronizer that refuses to run because it cannot write a log file would be worse than one

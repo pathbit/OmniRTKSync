@@ -13,7 +13,7 @@ name: omnirtksync-test
 
 services:
   omnirtk-test-router:
-    image: diegosouzapw/omniroute:latest
+    image: cheaperinference/omniroute:3.8.56
     container_name: omnirtk-test-router
     hostname: omnirtk-test-router
     networks:
@@ -31,9 +31,9 @@ services:
       - INITIAL_PASSWORD=${INITIAL_PASSWORD:?defina INITIAL_PASSWORD no .env}
       - JWT_SECRET=${JWT_SECRET:?defina JWT_SECRET no .env (openssl rand -hex 32)}
       - STORAGE_ENCRYPTION_KEY=${STORAGE_ENCRYPTION_KEY:-}
-      - REQUIRE_API_KEY=false
-      # Aceitavel apenas porque a porta acima esta presa em 127.0.0.1.
-      - REQUIRE_LOGIN=false
+      # A port bound to 127.0.0.1 still answers the containers on this machine,
+      # so inference asks for a key here too.
+      - REQUIRE_API_KEY=true
     volumes:
       - gateway_data:/app/data
     healthcheck:
@@ -55,6 +55,8 @@ services:
     image: ghcr.io/pathbit/omnirtksync:local
     container_name: omnirtk-test-sync
     hostname: omnirtk-test-sync
+    # The gateway's own user: files this container creates in the shared volume stay readable to it.
+    user: "1000:1000"
     networks:
       - omnirtksync-test-net
     restart: unless-stopped
@@ -69,6 +71,13 @@ services:
       - WEB_PORT=9090
       - SYNC_INTERVAL=60
       - REFRESH_MARGIN=900
+      # OAuth clients for renewing Google accounts; see .env.example.
+      - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
+      - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
+      - ANTIGRAVITY_CLIENT_ID=${ANTIGRAVITY_CLIENT_ID:-}
+      - ANTIGRAVITY_CLIENT_SECRET=${ANTIGRAVITY_CLIENT_SECRET:-}
+      - GEMINI_CLI_CLIENT_ID=${GEMINI_CLI_CLIENT_ID:-}
+      - GEMINI_CLI_CLIENT_SECRET=${GEMINI_CLI_CLIENT_SECRET:-}
       - CRON_ENABLED=1
       - LOG_DIR=/app/data/logs
       - LOG_LEVEL=INFO
