@@ -890,6 +890,39 @@ def update_connection(
         conn.close()
 
 
+_REJECTION_MESSAGE = "API key rejected by the provider ({})"
+_PROBE_REJECTIONS = tuple(_REJECTION_MESSAGE.format(f"HTTP {code}") for code in (400, 401, 403))
+_REJECTION_FIELDS = {
+    "test_status": "testStatus", "last_error": "lastError", "last_error_type": "lastErrorType",
+    "last_error_at": "lastErrorAt", "last_tested": "lastTested",
+}
+_HEALTH_FIELDS = {
+    **_REJECTION_FIELDS,
+    "last_error_source": "lastErrorSource", "error_code": "errorCode",
+    "last_health_check_at": "lastHealthCheckAt",
+}
+
+
+def _probe_owns_rejection(verdict: Dict[str, Any], health: Dict[str, Any]) -> bool:
+    """Only the exact refusal written together with this probe can be undone."""
+    stamp = verdict.get("credentialCheckedAt")
+    checked = parse_instant(stamp)
+    if verdict.get("credentialState") != STATE_INVALID or checked is None:
+        return False
+    if health.get("lastHealthCheckAt"):
+        sweep = parse_instant(health["lastHealthCheckAt"])
+        if sweep is None or sweep > checked:
+            return False
+    return (
+        health.get("testStatus") == "error"
+        and health.get("lastError") in _PROBE_REJECTIONS
+        and health.get("lastErrorType", "upstream_auth_error") == "upstream_auth_error"
+        and not health.get("lastErrorSource") and not health.get("errorCode")
+        and health.get("lastTested", stamp) == stamp
+        and health.get("lastErrorAt", stamp) == stamp
+    )
+
+
 def update_connection_health(
     db_path: str,
     connection_id: str,
@@ -901,6 +934,7 @@ def update_connection_health(
     last_error_type: Optional[str] = None,
     clear_rate_limit: bool = False,
     trava_lida: Optional[str] = None,
+    read_checked_at: Optional[str] = None,
 ) -> bool:
     """Grava o resultado de uma sondagem, sem tocar em token nenhum.
 
@@ -945,6 +979,33 @@ def update_connection_health(
             and str(linha["test_status"] or "").strip().lower() in ESTADOS_TERMINAIS
         )
 
+        removing = credential_state == ""
+        rejecting = credential_state == STATE_INVALID and last_error in _PROBE_REJECTIONS
+        preserve_gateway = False
+        owned = False
+        health = {}
+        if removing or rejecting:
+            if "data" in cols and "test_status" not in cols:
+                verdict = health = _decode_json(linha["data"]) or {}
+            else:
+                verdict = (_decode_json(linha["provider_specific_data"]) or {}) if "provider_specific_data" in cols else {}
+                health = {key: linha[col] for col, key in _HEALTH_FIELDS.items() if col in cols}
+            owned = _probe_owns_rejection(verdict, health)
+            if removing:
+                # Re-read under the write lock. An old snapshot must not clear a newer probe.
+                if read_checked_at is not None and verdict.get("credentialCheckedAt") != read_checked_at:
+                    return False
+                test_status = last_error = last_error_type = None
+                if owned:
+                    novo.update({col: None for col in _REJECTION_FIELDS if col in cols})
+            elif not owned and (
+                str(health.get("testStatus") or "").strip().lower() in (*ESTADOS_TERMINAIS, "error", "invalid", "failed")
+                or health.get("lastError") or health.get("lastErrorSource") or health.get("errorCode")
+            ):
+                # Keep an independent gateway failure intact even during the rejecting cycle.
+                preserve_gateway = True
+                test_status = last_error = last_error_type = None
+
         if test_status and "test_status" in cols:
             permitido = _pode_declarar_ativa(linha, cols) if test_status == "active" else not terminal
             if permitido:
@@ -983,6 +1044,7 @@ def update_connection_health(
                 especifico.pop("credentialCheckedAt", None)
             elif credential_state and (
                 especifico.get("credentialState") != credential_state
+                or (rejecting and not preserve_gateway and health.get("lastError") != last_error)
                 # A key accepted again after the gateway recorded an error: only
                 # the time of the verdict can say that it came after that error.
                 or (credential_state == "valid"
@@ -998,7 +1060,7 @@ def update_connection_health(
 
         # Só um veredito de sondagem que mudou carimba last_tested; tirar uma
         # trava vencida, logo abaixo, não é teste de coisa nenhuma.
-        if campos and "last_tested" in cols:
+        if campos and not removing and not preserve_gateway and "last_tested" in cols:
             campos.append("last_tested = ?")
             valores.append(now_iso)
 
@@ -1033,7 +1095,10 @@ def update_connection_health(
                     pass
             if test_status:
                 d["testStatus"] = test_status
-            if credential_state == "":
+            if removing:
+                if owned:
+                    for key in _REJECTION_FIELDS.values():
+                        d.pop(key, None)
                 d.pop("credentialState", None)
                 d.pop("credentialCheckedAt", None)
             elif credential_state:
@@ -1045,7 +1110,10 @@ def update_connection_health(
                 d["lastError"] = last_error or None
             if clear_rate_limit:
                 d.pop("rateLimitedUntil", None)
-            d["lastTested"] = now_iso
+            if not removing and not preserve_gateway:
+                d["lastTested"] = now_iso
+            elif d == (_decode_json(linha["data"]) or {}):
+                return False
             campos.append("data = ?")
             valores.append(json.dumps(d))
 
@@ -1876,7 +1944,7 @@ class ApiKeyProvider:
             elif result.state == STATE_INVALID:
                 # The gateway's own words for a refused key.
                 res["testStatus"] = "error"
-                res["lastError"] = f"API key rejected by the provider ({result.detail})"
+                res["lastError"] = _REJECTION_MESSAGE.format(result.detail)
                 res["lastErrorType"] = "upstream_auth_error"
                 messages.append(f"Chave RECUSADA pelo provedor ({result.detail})")
             elif result.state == STATE_RATE_LIMITED:
@@ -1887,7 +1955,7 @@ class ApiKeyProvider:
                 messages.append(result.detail or "Credencial não verificável")
         elif conn.get("credentialState"):
             # The check is off: the old verdict would stay on screen for ever.
-            res["credentialState"] = ""
+            res = {"credentialState": ""}
             modified = True
 
         if not messages:

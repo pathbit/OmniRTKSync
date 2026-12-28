@@ -442,7 +442,7 @@ class OmniSyncEngine:
                     for note in notes:
                         log_msg("STATUS", f"[{provider} · {name}] {note}")
                         detalhe["actions"].append(note)
-                    if data:
+                    if data and data.get("credentialState") is not None:
                         # O resultado da sondagem tem de ir para o banco. Sem isto o
                         # painel recarregava a linha antiga e uma chave recusada
                         # continuava verde na tela.
@@ -451,6 +451,7 @@ class OmniSyncEngine:
                             cid,
                             test_status=data.get("testStatus"),
                             credential_state=data.get("credentialState"),
+                            read_checked_at=c.get("credentialCheckedAt"),
                             last_error=data.get("lastError"),
                             last_error_type=data.get("lastErrorType"),
                             # A trava vencida ja foi removida no topo do laco, para
