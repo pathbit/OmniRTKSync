@@ -1,14 +1,15 @@
-"""Validação da imagem Docker do OmniRTKSync usando Testcontainers.
+"""Docker image validation for OmniRTKSync using Testcontainers.
 
-Garante que a imagem Docker gerada:
-1. Inicializa sem falhas com as configurações padrão.
-2. Expõe o dashboard web na porta 9090.
-3. Responde requisições HTTP em /login com código 200 e página HTML válida.
-4. Responde no endpoint /healthz com o cabeçalho e corpo documentados.
-5. Permite executar a CLI (omnirtksync --help) com sucesso dentro do container.
+Makes sure the built Docker image:
+1. Starts without failures with the default configuration.
+2. Exposes the web dashboard on port 9090.
+3. Answers HTTP requests on /login with status 200 and a valid HTML page.
+4. Answers on the /healthz endpoint with the documented header and body.
+5. Runs the CLI (omnirtksync --help) successfully inside the container.
 """
 
 from contextlib import closing
+from importlib import import_module
 import os
 import sys
 import time
@@ -17,22 +18,22 @@ from unittest.mock import Mock, patch
 import urllib.request
 import urllib.error
 
-RAIZ = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-DOCKER_IMAGE_PADRAO = "omnirtksync:test"
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_DOCKER_IMAGE = "omnirtksync:test"
 
 
-def obter_ou_construir_imagem(cliente, nome_imagem: str) -> str:
-    imagens = cliente.images.list(name=nome_imagem)
-    if imagens:
-        return nome_imagem
+def get_or_build_image(client, image_name: str) -> str:
+    images = client.images.list(name=image_name)
+    if images:
+        return image_name
 
-    # Constrói localmente se não existir pré-construída
-    dockerfile = os.path.join(RAIZ, "Dockerfile")
+    # Builds locally if there is no prebuilt image
+    dockerfile = os.path.join(ROOT, "Dockerfile")
     if os.path.exists(dockerfile):
-        imagem, _ = cliente.images.build(path=RAIZ, tag=nome_imagem, rm=True)
-        return nome_imagem
+        image, _ = client.images.build(path=ROOT, tag=image_name, rm=True)
+        return image_name
 
-    raise RuntimeError(f"Imagem {nome_imagem} não encontrada e Dockerfile não localizado em {RAIZ}")
+    raise RuntimeError(f"Image {image_name} not found and no Dockerfile in {ROOT}")
 
 
 class TestOmniRTKSyncContainer(unittest.TestCase):
@@ -40,81 +41,72 @@ class TestOmniRTKSyncContainer(unittest.TestCase):
     def setUpClass(cls):
         requested_image = os.environ.get("TEST_DOCKER_IMAGE")
         try:
-            import testcontainers
+            import_module("testcontainers")
             import docker
             with closing(docker.from_env()) as client:
                 client.ping()
                 if requested_image is None:
-                    cls.imagem = obter_ou_construir_imagem(client, DOCKER_IMAGE_PADRAO)
+                    cls.image = get_or_build_image(client, DEFAULT_DOCKER_IMAGE)
                 else:
                     if not requested_image.strip():
                         raise ValueError("TEST_DOCKER_IMAGE must name a locally built image")
                     client.images.get(requested_image)
-                    cls.imagem = requested_image
+                    cls.image = requested_image
         except Exception as error:
             if requested_image is not None:
                 raise RuntimeError(f"Could not validate requested Docker image {requested_image!r}: {error}") from error
             raise unittest.SkipTest(f"Optional Docker validation is unavailable: {error}") from error
 
-    def test_container_web_dashboard_e_cli(self):
+    def test_container_web_dashboard_and_cli(self):
         from testcontainers.core.container import DockerContainer
 
-        with DockerContainer(self.imagem).with_exposed_ports(9090) as container:
+        candidate = DockerContainer(self.image).with_exposed_ports(9090)
+        candidate.with_env("DB_PATH", "/app/data/qa-missing/storage.sqlite")
+        with candidate as container:
             host = container.get_container_host_ip()
-            porta = container.get_exposed_port(9090)
-            url_login = f"http://{host}:{porta}/login"
-            url_healthz = f"http://{host}:{porta}/healthz"
+            port = container.get_exposed_port(9090)
+            url_login = f"http://{host}:{port}/login"
+            url_healthz = f"http://{host}:{port}/healthz"
 
-            # 1. Aguarda o servidor web aceitar conexões (até 15s)
-            conectou = False
-            ultimo_erro = None
+            # 1. Waits for the web server to accept connections (up to 15s)
+            connected = False
+            last_error = None
             for _ in range(15):
                 time.sleep(1)
                 try:
                     with urllib.request.urlopen(url_login, timeout=2) as resp:
                         if resp.status == 200:
-                            conectou = True
+                            connected = True
                             break
                 except Exception as e:
-                    ultimo_erro = e
+                    last_error = e
 
-            self.assertTrue(conectou, f"Não foi possível conectar ao dashboard web na porta {porta}: {ultimo_erro}")
+            self.assertTrue(connected, f"Could not connect to the web dashboard on port {port}: {last_error}")
 
-            # 2. Valida resposta do endpoint /login
+            # 2. Checks the response of the /login endpoint
             with urllib.request.urlopen(url_login, timeout=5) as resp:
                 self.assertEqual(resp.status, 200)
-                cabecalhos = dict(resp.getheaders())
-                self.assertIn("text/html", cabecalhos.get("Content-Type", ""))
-                corpo = resp.read().decode("utf-8")
-                self.assertIn("OmniRTKSync", corpo)
-                self.assertIn("<!DOCTYPE html>", corpo)
+                headers = dict(resp.getheaders())
+                self.assertIn("text/html", headers.get("Content-Type", ""))
+                body = resp.read().decode("utf-8")
+                self.assertIn("OmniRTKSync", body)
+                self.assertIn("<!DOCTYPE html>", body)
 
-            # 3. Valida resposta do endpoint /healthz
-            try:
-                with urllib.request.urlopen(url_healthz, timeout=5) as resp:
-                    status_healthz = resp.status
-                    corpo_healthz = resp.read().decode("utf-8")
-                    cabecalho_server = resp.headers.get("Server", "")
-            except urllib.error.HTTPError as e:
-                with e:
-                    status_healthz = e.code
-                    corpo_healthz = e.read().decode("utf-8")
-                    cabecalho_server = e.headers.get("Server", "")
+            # The container has no gateway database mounted.
+            with self.assertRaises(urllib.error.HTTPError) as error:
+                with urllib.request.urlopen(url_healthz, timeout=5):
+                    pass
+            with error.exception as response:
+                self.assertEqual(response.code, 503)
+                self.assertEqual(response.headers.get("Server"), "OmniRTKSync")
+                self.assertEqual(response.read(), b"DATABASE_NOT_READY")
 
-            # Sem banco montado e sem gateway externo, o healthz esperado é 503 DATABASE_NOT_READY
-            self.assertIn(status_healthz, (200, 503))
-            self.assertEqual(cabecalho_server, "OmniRTKSync")
-            self.assertTrue(
-                "OK" in corpo_healthz or "DATABASE_NOT_READY" in corpo_healthz or "GATEWAY_SERVICE_UNREACHABLE" in corpo_healthz,
-                f"Corpo inesperado do healthz: {corpo_healthz}",
-            )
-
-            # 4. Valida execução da CLI dentro do container
-            codigo_saida, saida = container.exec(["omnirtksync", "--help"])
-            self.assertEqual(codigo_saida, 0, f"Comando omnirtksync --help falhou com código {codigo_saida}: {saida}")
-            texto_saida = saida.decode("utf-8")
-            self.assertIn("omnirtksync", texto_saida.lower())
-            self.assertIn("--daemon", texto_saida)
+            # 4. Checks that the CLI runs inside the container
+            exit_code, output = container.exec(["omnirtksync", "--help"])
+            self.assertEqual(exit_code, 0, f"Command omnirtksync --help failed with code {exit_code}: {output}")
+            output_text = output.decode("utf-8")
+            self.assertIn("omnirtksync", output_text.lower())
+            self.assertIn("--daemon", output_text)
 
 
 class TestContainerPrerequisites(unittest.TestCase):

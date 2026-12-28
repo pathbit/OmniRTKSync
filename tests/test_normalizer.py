@@ -1,4 +1,4 @@
-"""Testes unitários de normalização de datas para OmniRoute."""
+"""Unit tests of date normalization for OmniRoute."""
 
 import unittest
 from omni_rtksync.normalizer import parse_expiry_to_ms
@@ -24,32 +24,32 @@ class TestNormalizer(unittest.TestCase):
     def test_parse_expiry_invalid(self):
         self.assertIsNone(parse_expiry_to_ms(None))
         self.assertIsNone(parse_expiry_to_ms(""))
-        self.assertIsNone(parse_expiry_to_ms("invalido"))
+        self.assertIsNone(parse_expiry_to_ms("invalid"))
         self.assertIsNone(parse_expiry_to_ms(-10))
 
 
 class TestANumberThatIsNotAnInstant(unittest.TestCase):
-    """Infinito, NaN ou um inteiro grande demais para um float não levantam: não são um instante."""
+    """Infinity, NaN or an integer too large for a float do not raise: they are not an instant."""
 
     def test_the_parser_answers_none(self):
         from omni_rtksync.models import to_epoch_ms
 
-        for valor in (10 ** 400, -(10 ** 400), float("inf"), float("-inf"), float("nan"), "inf", "-inf", "nan", "1e999", "9" * 400):
-            with self.subTest(valor=str(valor)[:12]):
-                self.assertIsNone(parse_expiry_to_ms(valor))
-                self.assertIsNone(to_epoch_ms(valor))
+        for value in (10 ** 400, -(10 ** 400), float("inf"), float("-inf"), float("nan"), "inf", "-inf", "nan", "1e999", "9" * 400):
+            with self.subTest(value=str(value)[:12]):
+                self.assertIsNone(parse_expiry_to_ms(value))
+                self.assertIsNone(to_epoch_ms(value))
 
 
 class TestABooleanIsNotAnInstant(unittest.TestCase):
-    """True é um int em Python: lido como o segundo 1 de 1970, a credencial contava como vencida e a trava como expirada."""
+    """True is an int in Python: read as second 1 of 1970, the credential counted as expired and so did the lock."""
 
     def test_the_parser_answers_none(self):
         from omni_rtksync.models import to_epoch_ms
 
-        for valor in (True, False):
-            with self.subTest(valor=valor):
-                self.assertIsNone(parse_expiry_to_ms(valor))
-                self.assertIsNone(to_epoch_ms(valor))
+        for value in (True, False):
+            with self.subTest(value=value):
+                self.assertIsNone(parse_expiry_to_ms(value))
+                self.assertIsNone(to_epoch_ms(value))
 
 
 if __name__ == "__main__":
