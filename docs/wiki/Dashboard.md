@@ -54,6 +54,7 @@ The single most useful piece of information, shown in the **details modal** each
 | `Static key: never expires, nothing to renew` | API-key provider. |
 | `Local instance answered with 4 model(s)` | Local provider, reachable. |
 | `Local instance did not answer the model catalog` | Local provider down. |
+| `No address stored for this connection: not checked` | Nothing to probe: the gateway keeps the address elsewhere, or the provider has none. Nothing is written. |
 
 The margin comes from `REFRESH_MARGIN`.
 

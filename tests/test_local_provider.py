@@ -58,6 +58,18 @@ class TestModelDiscovery(unittest.TestCase):
         self.assertEqual(models, [])
         self.assertIn("baseUrl", error)
 
+    def test_connection_without_address_gets_no_verdict(self):
+        """Nothing was asked of anyone, so nothing is written to the gateway."""
+        for provider in ("auggie", "heterion-local"):
+            with self.subTest(provider=provider):
+                with unittest.mock.patch("omni_rtksync.gateway.urllib.request.urlopen") as urlopen:
+                    renewed, updates, notes = self.provider.check_and_refresh(
+                        {"id": "1", "provider": provider, "name": "keyless"})
+                self.assertFalse(renewed)
+                self.assertIsNone(updates)
+                self.assertIn("not checked", notes[0])
+                urlopen.assert_not_called()
+
     def test_unreachable_instance_stops_after_the_first_attempt(self):
         """Trying all three endpoints against a dead host just triples the timeout."""
         with unittest.mock.patch("omni_rtksync.gateway.urllib.request.urlopen",
