@@ -5,6 +5,7 @@ import unittest
 
 from omni_rtksync.models import ConnectionRecord, group_connections, RegisteredModelRecord
 from omni_rtksync.render import render_connection_details
+from omni_rtksync.i18n import translate
 
 
 def key_row(**data):
@@ -86,8 +87,8 @@ class ProbeIsNotRenewal(unittest.TestCase):
         self.assertIsNone(row.last_refresh_at)
         # The time is when the result was last recorded, not the last probe (an
         # unchanged result is not written again), and the words say that.
-        for lang, words in (("en", "Result recorded"), ("pt", "Resultado registrado"),
-                            ("es", "Resultado registrado")):
+        for lang in ("en", "pt", "es"):
+            words = translate("table.checked", lang)
             self.assertIn(words + " ·", render_connection_details(row, 900, 0, lang), lang)
 
 

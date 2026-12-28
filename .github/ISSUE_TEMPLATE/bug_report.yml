@@ -1,38 +1,38 @@
-name: Relato de Bug
-description: Reporte um problema ou falha de sincronização no OmniRTKSync
+name: Bug Report
+description: Report a synchronization problem or failure in OmniRTKSync
 title: "[BUG] "
 labels: ["bug"]
 body:
   - type: markdown
     attributes:
       value: |
-        Obrigado por ajudar a aprimorar o OmniRTKSync! Forneça detalhes sobre a falha para podermos reproduzir e corrigir rapidamente.
+        Thanks for helping improve OmniRTKSync! Give details about the failure so we can reproduce and fix it quickly.
   - type: input
     id: provider
     attributes:
-      label: Provedor Afetado
-      description: "Qual conexão do OmniRoute apresentou falha? (ex: Antigravity, Claude, Groq, Mistral, Ollama)"
+      label: Affected Provider
+      description: "Which OmniRoute connection failed? (e.g. Antigravity, Claude, Groq, Mistral, Ollama)"
       placeholder: "ex: Antigravity / Google OAuth"
     validations:
       required: true
   - type: textarea
     id: description
     attributes:
-      label: Descrição do Problema
-      description: O que aconteceu e qual era o comportamento esperado?
+      label: Problem Description
+      description: What happened and what did you expect to happen?
     validations:
       required: true
   - type: textarea
     id: logs
     attributes:
-      label: Logs e Mensagens de Erro
-      description: Cole os logs do container ou do comando OmniRTKSync
+      label: Logs and Error Messages
+      description: Paste the logs from the container or from the OmniRTKSync command
       render: shell
   - type: input
     id: version
     attributes:
-      label: Versão do OmniRTKSync e Ambiente
-      description: Versão do Docker, imagem utilizada ou Python local
-      placeholder: "ex: ghcr.io/pathbit/omnirtksync:latest no macOS Sequoia"
+      label: OmniRTKSync Version and Environment
+      description: Docker version, image used or local Python
+      placeholder: "ex: ghcr.io/pathbit/omnirtksync:latest on macOS Sequoia"
     validations:
       required: true

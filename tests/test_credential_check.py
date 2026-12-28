@@ -1,7 +1,7 @@
-"""Testes da validacao viva de credenciais.
+"""Tests for live credential validation.
 
-Nenhum teste aqui toca a rede: todo probe recebe um opener falso. Foi um teste
-que dependia de um servico real que derrubou a CI antes.
+No test here touches the network: every probe gets a fake opener. It was a test
+that depended on a real service that broke CI before.
 """
 
 import unittest
@@ -24,7 +24,7 @@ class FakeResponse:
 
 
 def opener_returning(status: int):
-    """Opener que responde com o status pedido e registra a requisicao."""
+    """Opener that answers with the requested status and records the request."""
     captured = {}
 
     def _opener(request, timeout=None):
@@ -65,12 +65,12 @@ class TestClassification(unittest.TestCase):
         self.assertEqual(r.state, cc.STATE_RATE_LIMITED)
 
     def test_404_still_means_the_key_was_accepted(self):
-        """Validamos a credencial, nao o modelo: 404 de modelo nao invalida a chave."""
+        """We validate the credential, not the model: a model 404 does not invalidate the key."""
         r = cc.check_api_key("groq", "k", opener=opener_returning(404))
         self.assertEqual(r.state, cc.STATE_VALID)
 
     def test_network_failure_is_unreachable_not_invalid(self):
-        """Sem resposta a credencial fica nao comprovada, nunca comprovadamente ruim."""
+        """With no answer the credential stays unproven, never proven bad."""
         r = cc.check_api_key("groq", "k", opener=opener_raising(OSError("connection refused")))
         self.assertEqual(r.state, cc.STATE_UNREACHABLE)
 
@@ -81,7 +81,7 @@ class TestClassification(unittest.TestCase):
 
 class TestProbeSelection(unittest.TestCase):
     def test_openrouter_uses_the_key_endpoint_not_the_public_catalog(self):
-        """/api/v1/models responde 200 sem credencial nenhuma: validaria qualquer lixo."""
+        """/api/v1/models answers 200 with no credential at all: it would validate any junk."""
         op = opener_returning(200)
         cc.check_api_key("openrouter", "k", opener=op)
         self.assertEqual(op.captured["url"], "https://openrouter.ai/api/v1/key")
@@ -103,8 +103,8 @@ class TestProbeSelection(unittest.TestCase):
         self.assertIn("ollama.com", op.captured["url"])
 
     def test_self_hosted_name_never_resolves_to_a_vendor_url(self):
-        """'openai-compatible-chat-ollama-local' casa com 'openai' e com 'ollama';
-        sem barreira, a chave de fachada de um Ollama local iria para a api.openai.com."""
+        """'openai-compatible-chat-ollama-local' matches both 'openai' and 'ollama';
+        without a barrier, the placeholder key of a local Ollama would go to api.openai.com."""
         self.assertIsNone(cc.select_probe("openai-compatible-chat-ollama-local"))
         self.assertIsNone(cc.select_probe("localai"))
 
@@ -124,16 +124,16 @@ class TestProbeSelection(unittest.TestCase):
         self.assertEqual(op.captured["url"], "http://host.docker.internal:11434/v1/models")
 
     def test_unknown_provider_without_address_is_unsupported(self):
-        r = cc.check_api_key("provedor-desconhecido", "k", opener=opener_returning(200))
+        r = cc.check_api_key("unknown-provider", "k", opener=opener_returning(200))
         self.assertEqual(r.state, cc.STATE_UNSUPPORTED)
 
     def test_unknown_provider_with_address_uses_the_openai_convention(self):
         op = opener_returning(200)
         r = cc.check_api_key(
-            "provedor-desconhecido", "k", base_url="https://api.exemplo.com/v1", opener=op
+            "unknown-provider", "k", base_url="https://api.example.com/v1", opener=op
         )
         self.assertEqual(r.state, cc.STATE_VALID)
-        self.assertEqual(op.captured["url"], "https://api.exemplo.com/v1/models")
+        self.assertEqual(op.captured["url"], "https://api.example.com/v1/models")
 
 
 class TestOAuthProbe(unittest.TestCase):
@@ -142,8 +142,8 @@ class TestOAuthProbe(unittest.TestCase):
         self.assertEqual(r.state, cc.STATE_VALID)
 
     def test_dead_token_answers_400_and_is_invalid(self):
-        """tokeninfo devolve 400, nao 401, para token morto."""
-        r = cc.check_oauth_token("ya29.morto", opener=opener_returning(400))
+        """tokeninfo returns 400, not 401, for a dead token."""
+        r = cc.check_oauth_token("ya29.dead", opener=opener_returning(400))
         self.assertEqual(r.state, cc.STATE_INVALID)
 
     def test_token_travels_in_the_query(self):
@@ -192,7 +192,7 @@ class TestApiKeyProviderIntegration(unittest.TestCase):
         return ConnectionRecord.from_row(row)
 
     def test_validation_is_off_unless_asked(self):
-        """Protege a CI: montar o provider nao pode gerar trafego de saida."""
+        """Protects CI: building the provider must not generate egress traffic."""
         provider = ApiKeyProvider()
         self.assertFalse(provider.validate_credentials)
 
@@ -203,15 +203,15 @@ class TestApiKeyProviderIntegration(unittest.TestCase):
         return row
 
     def test_rejected_key_is_never_stamped_as_active(self):
-        """O bug original: a conexao era declarada ativa sem perguntar a ninguem."""
+        """The original bug: the connection was declared active without asking anyone."""
         provider = ApiKeyProvider(validate_credentials=True, opener=opener_returning(401))
         _, data, msgs = provider.check_and_refresh(
-            self.row("groq", {"apiKey": "revogada", "testStatus": "active"})
+            self.row("groq", {"apiKey": "revoked", "testStatus": "active"})
         )
         self.assertEqual(data["testStatus"], "error")
         self.assertEqual(data["lastErrorType"], "upstream_auth_error")
         self.assertEqual(data["credentialState"], cc.STATE_INVALID)
-        self.assertTrue(any("RECUSADA" in m for m in msgs))
+        self.assertTrue(any("REFUSED" in m for m in msgs))
 
     def test_accepted_key_is_stamped_active_with_evidence(self):
         provider = ApiKeyProvider(validate_credentials=True, opener=opener_returning(200))

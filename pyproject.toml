@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "OmniRTKSync"
-version = "1.1.0"
+version = "1.2.0"
 description = "OmniRoute Universal Token & Connection Synchronizer"
 readme = "README.md"
 authors = [
@@ -13,7 +13,7 @@ authors = [
 license = "MIT"
 requires-python = ">=3.10"
 dependencies = [
-    # AES-256-GCM para decifrar/cifrar o armazenamento enc:v1 do OmniRoute.
+    # AES-256-GCM to decrypt/encrypt OmniRoute's enc:v1 storage.
     "pycryptodome==3.23.0",
 ]
 keywords = ["omniroute", "oauth", "token-sync", "llm", "antigravity", "claude-code"]
@@ -24,12 +24,12 @@ classifiers = [
     "Topic :: Utilities",
 ]
 
-# SAML 2.0 nao entra no fluxo padrao: exige uma biblioteca que assine e confira
-# XML (Exclusive XML Canonicalization 1.0, verificacao RSA e defesa contra XML
-# Signature Wrapping), e nada disso existe na biblioteca padrao do Python. O
-# OpenID Connect, ao contrario, e implementado com stdlib pura e nao depende de
-# nada declarado aqui. Enquanto esta dependencia nao estiver na imagem, a aba
-# SAML aparece desabilitada e o painel recusa liga-lo.
+# SAML 2.0 is not part of the default flow: it needs a library that signs and
+# checks XML (Exclusive XML Canonicalization 1.0, RSA verification and defense
+# against XML Signature Wrapping), and none of that exists in Python's standard
+# library. OpenID Connect, in contrast, is implemented with pure stdlib and
+# depends on nothing declared here. While this dependency is not in the image,
+# the SAML tab shows up disabled and the dashboard refuses to enable it.
 [project.optional-dependencies]
 saml = ["python3-saml>=1.16"]
 test = [
@@ -53,9 +53,9 @@ where = ["src"]
 [tool.setuptools.package-data]
 "*" = ["locales/*.json"]
 
-# A suite tem de rodar sem depender de `pip install -e`. Sem isto, o repo
-# que por acaso tem uma instalacao editavel na maquina passa e o irmao
-# reprova na coleta -- com o mesmo codigo. Foi o que aconteceu aqui.
+# The suite has to run without relying on `pip install -e`. Without this, the
+# repo that happens to have an editable install on the machine passes and the
+# sibling fails at collection -- with the same code. That is what happened here.
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]

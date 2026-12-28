@@ -1,4 +1,4 @@
-"""Testes de carregamento de .env e da configuração 100% por variável de ambiente."""
+"""Tests for .env loading and for configuration done entirely with environment variables."""
 
 import os
 import tempfile
@@ -18,22 +18,22 @@ class TestConfigEnv(unittest.TestCase):
 
     def test_load_dotenv_parses_key_values_and_quotes(self):
         with tempfile.NamedTemporaryFile(mode="w+", delete=False, encoding="utf-8") as f:
-            f.write("# Comentario\n")
-            f.write("TEST_ENV_VAR1=valor_um\n")
-            f.write('TEST_ENV_VAR2="valor com aspas"\n')
-            f.write("TEST_ENV_VAR3='valor com aspas simples'\n")
-            f.write("TEST_EXISTING=novo_valor\n")
+            f.write("# Comment\n")
+            f.write("TEST_ENV_VAR1=value_one\n")
+            f.write('TEST_ENV_VAR2="value with quotes"\n')
+            f.write("TEST_ENV_VAR3='value with single quotes'\n")
+            f.write("TEST_EXISTING=new_value\n")
             temp_path = f.name
 
         try:
-            os.environ["TEST_EXISTING"] = "valor_original"
+            os.environ["TEST_EXISTING"] = "original_value"
             load_dotenv(temp_path)
 
-            self.assertEqual(os.environ.get("TEST_ENV_VAR1"), "valor_um")
-            self.assertEqual(os.environ.get("TEST_ENV_VAR2"), "valor com aspas")
-            self.assertEqual(os.environ.get("TEST_ENV_VAR3"), "valor com aspas simples")
-            # Nao deve sobrescrever variaveis ja existentes
-            self.assertEqual(os.environ.get("TEST_EXISTING"), "valor_original")
+            self.assertEqual(os.environ.get("TEST_ENV_VAR1"), "value_one")
+            self.assertEqual(os.environ.get("TEST_ENV_VAR2"), "value with quotes")
+            self.assertEqual(os.environ.get("TEST_ENV_VAR3"), "value with single quotes")
+            # Must not overwrite variables that already exist
+            self.assertEqual(os.environ.get("TEST_EXISTING"), "original_value")
         finally:
             if os.path.exists(temp_path):
                 os.remove(temp_path)
@@ -60,7 +60,7 @@ class TestConfigEnv(unittest.TestCase):
 
 
 class TestSettingsFromEnv(unittest.TestCase):
-    """Cobre o contrato: toda configuração é alcançável sem abrir o dashboard."""
+    """Covers the contract: every setting is reachable without opening the dashboard."""
 
     def setUp(self):
         self.tmp_dir = tempfile.TemporaryDirectory()
@@ -71,14 +71,14 @@ class TestSettingsFromEnv(unittest.TestCase):
         self.tmp_dir.cleanup()
 
     def _env(self, **overrides):
-        """Ambiente limpo com apenas as variáveis informadas."""
+        """Clean environment with only the given variables."""
         base = {"DB_PATH": self.db_path, "HOST_HOME": self.tmp_dir.name}
         base.update(overrides)
         return unittest.mock.patch.dict(os.environ, base, clear=True)
 
     @staticmethod
     def _settings():
-        # env_file inexistente: isola o teste de qualquer .env presente no diretório.
+        # Nonexistent env_file: isolates the test from any .env in the directory.
         return Settings.from_env(env_file="")
 
     def test_defaults_without_any_variable(self):
@@ -101,8 +101,8 @@ class TestSettingsFromEnv(unittest.TestCase):
             WEB_PORT="9999",
             CRON_INTERVAL="45",
             CRON_ENABLED="0",
-            DASHBOARD_USER="operador",
-            DASHBOARD_PASSWORD="segredo-forte",
+            DASHBOARD_USER="operator",
+            DASHBOARD_PASSWORD="strong-secret",
         ):
             s = self._settings()
 
@@ -114,7 +114,7 @@ class TestSettingsFromEnv(unittest.TestCase):
         self.assertEqual(s.web_port, 9999)
         self.assertEqual(s.cron_interval, 45)
         self.assertFalse(s.cron_enabled)
-        self.assertEqual(s.get_auth_credentials(), ("operador", "segredo-forte"))
+        self.assertEqual(s.get_auth_credentials(), ("operator", "strong-secret"))
 
     def test_cron_interval_defaults_to_sync_interval(self):
         with self._env(SYNC_INTERVAL="90"):
@@ -122,37 +122,37 @@ class TestSettingsFromEnv(unittest.TestCase):
         self.assertEqual(s.cron_interval, 90)
 
     def test_env_credentials_override_the_saved_file(self):
-        """Sem isto, uma única troca de senha pela tela tornaria o ambiente inerte."""
-        with self._env(DASHBOARD_USER="operador", DASHBOARD_PASSWORD="do-ambiente"):
+        """Without this, a single password change on the screen would make the environment inert."""
+        with self._env(DASHBOARD_USER="operator", DASHBOARD_PASSWORD="from-env"):
             s = self._settings()
-            # Simula um arquivo gravado anteriormente pela tela.
+            # Simulates a file previously written by the screen.
             with open(s.get_auth_file_path(), "w", encoding="utf-8") as f:
-                f.write('{"user": "da-tela", "password": "da-tela"}')
+                f.write('{"user": "from-screen", "password": "from-screen"}')
 
             self.assertTrue(s.dashboard_auth_from_env)
-            self.assertEqual(s.get_auth_credentials(), ("operador", "do-ambiente"))
+            self.assertEqual(s.get_auth_credentials(), ("operator", "from-env"))
 
     def test_screen_cannot_overwrite_env_credentials(self):
-        with self._env(DASHBOARD_PASSWORD="do-ambiente"):
+        with self._env(DASHBOARD_PASSWORD="from-env"):
             s = self._settings()
-            self.assertFalse(s.update_auth_credentials("novo", "nova-senha"))
-            self.assertEqual(s.get_auth_credentials(), ("admin", "do-ambiente"))
+            self.assertFalse(s.update_auth_credentials("new", "new-password"))
+            self.assertEqual(s.get_auth_credentials(), ("admin", "from-env"))
 
     def test_saved_credentials_still_win_when_env_is_absent(self):
-        """Sem variáveis definidas, a tela continua sendo a fonte de verdade."""
+        """With no variables set, the screen is still the source of truth."""
         with self._env():
             s = self._settings()
-            self.assertTrue(s.update_auth_credentials("da-tela", "Senha-Tela1"))
-            # A senha agora vive como hash no SQLite, então o que se verifica é
-            # a autenticação, não a igualdade do texto.
-            self.assertTrue(s.verify_credentials("da-tela", "Senha-Tela1"))
-            self.assertFalse(s.verify_credentials("da-tela", "outra"))
+            self.assertTrue(s.update_auth_credentials("from-screen", "Screen-Pass1"))
+            # The password now lives as a hash in SQLite, so what gets checked is
+            # authentication, not text equality.
+            self.assertTrue(s.verify_credentials("from-screen", "Screen-Pass1"))
+            self.assertFalse(s.verify_credentials("from-screen", "other"))
 
     def test_default_password_detection(self):
         with self._env():
             s = self._settings()
             self.assertTrue(s.is_default_password())
-        with self._env(DASHBOARD_PASSWORD="outra-coisa"):
+        with self._env(DASHBOARD_PASSWORD="something-else"):
             s = self._settings()
             self.assertFalse(s.is_default_password())
 

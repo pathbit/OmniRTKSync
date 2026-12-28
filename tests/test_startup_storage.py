@@ -1,10 +1,11 @@
-"""O armazenamento do painel precisa nascer no startup, dentro do volume de dados.
+"""The dashboard storage needs to be born at startup, inside the data volume.
 
-Antes disto, quando o diretorio do DB_PATH ainda nao existia -- que e o estado
-do primeiro boot, porque quem cria esse diretorio e o gateway -- a resolucao do
-caminho caia silenciosamente para $HOME. O banco de preferencias, onde mora a
-senha do painel, era gravado fora do volume: a senha sumia ao recriar o
-container e o painel voltava a exigir a credencial de recuperacao.
+Before this, when the DB_PATH directory did not exist yet -- which is the state
+of the first boot, because the one that creates this directory is the gateway --
+the path resolution silently fell back to $HOME. The preferences database, where
+the dashboard password lives, was written outside the volume: the password
+vanished when the container was recreated and the dashboard went back to asking
+for the recovery credential.
 """
 
 import os
@@ -15,11 +16,11 @@ from omni_rtksync.auth import read_db_credentials, write_db_credentials
 from omni_rtksync.config import Settings
 
 
-class TestArmazenamentoNoStartup(unittest.TestCase):
+class TestStorageAtStartup(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        # Caminho que ainda NAO existe, de proposito.
+        # Path that does NOT exist yet, on purpose.
         self.data_dir = os.path.join(self.tmp.name, "app", "data", "db")
         self.db_path = os.path.join(self.data_dir, "data.sqlite")
         self.assertFalse(os.path.exists(self.data_dir))
@@ -30,9 +31,9 @@ class TestArmazenamentoNoStartup(unittest.TestCase):
             return Settings(db_path=self.db_path, validate_credentials=False)
 
     def test_the_data_directory_is_created_not_bypassed(self):
-        caminho = self.settings().get_auth_file_path()
-        self.assertTrue(os.path.isdir(self.data_dir), "o diretorio de dados tem de ser criado")
-        self.assertEqual(os.path.dirname(caminho), self.data_dir)
+        path = self.settings().get_auth_file_path()
+        self.assertTrue(os.path.isdir(self.data_dir), "the data directory has to be created")
+        self.assertEqual(os.path.dirname(path), self.data_dir)
 
     def test_the_preferences_database_lives_beside_the_gateway_database(self):
         prefs = self.settings().get_prefs_path()
@@ -40,24 +41,24 @@ class TestArmazenamentoNoStartup(unittest.TestCase):
         self.assertNotEqual(
             os.path.dirname(prefs),
             os.path.expanduser("~"),
-            "a senha do painel nao pode ser gravada fora do volume de dados",
+            "the dashboard password cannot be written outside the data volume",
         )
 
     def test_the_password_survives_a_second_resolution(self):
-        """Simula recriar o container: resolver de novo tem de achar a mesma senha."""
+        """Simulates recreating the container: resolving again has to find the same password."""
         prefs = self.settings().get_prefs_path()
         self.assertTrue(write_db_credentials(prefs, "admin", "Sample1!"))
 
-        # Segunda resolucao, com o diretorio agora existindo.
-        prefs_de_novo = self.settings().get_prefs_path()
-        self.assertEqual(prefs, prefs_de_novo)
-        self.assertIsNotNone(read_db_credentials(prefs_de_novo))
+        # Second resolution, with the directory now existing.
+        prefs_again = self.settings().get_prefs_path()
+        self.assertEqual(prefs, prefs_again)
+        self.assertIsNotNone(read_db_credentials(prefs_again))
 
     def test_a_read_only_path_still_falls_back_instead_of_crashing(self):
-        settings = Settings(db_path="/proc/nao-pode-criar/data.sqlite", validate_credentials=False)
-        caminho = settings.get_auth_file_path()
-        # Nao levanta; cai para o home, que e o unico lugar gravavel que resta.
-        self.assertTrue(caminho.endswith(".dashboard_auth.json"))
+        settings = Settings(db_path="/proc/cannot-create/data.sqlite", validate_credentials=False)
+        path = settings.get_auth_file_path()
+        # It does not raise; it falls back to home, which is the only writable place left.
+        self.assertTrue(path.endswith(".dashboard_auth.json"))
 
 
 if __name__ == "__main__":

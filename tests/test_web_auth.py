@@ -1,4 +1,4 @@
-"""Testes de autenticação HTTP Basic Auth e rotas protegidas no OmniRTKSync."""
+"""Tests of HTTP Basic Auth authentication and protected routes in OmniRTKSync."""
 
 import base64
 import json
@@ -8,6 +8,7 @@ import tempfile
 import urllib.error
 import urllib.request
 import unittest
+from contextlib import closing
 
 from omni_rtksync.config import Settings
 from omni_rtksync.web import start_web_server
@@ -18,7 +19,7 @@ class TestOmniWebAuth(unittest.TestCase):
     def setUpClass(cls):
         cls.tmp_dir = tempfile.TemporaryDirectory()
         cls.db_path = os.path.join(cls.tmp_dir.name, "storage.sqlite")
-        with sqlite3.connect(cls.db_path) as conn:
+        with closing(sqlite3.connect(cls.db_path)) as conn, conn:
             conn.execute("CREATE TABLE provider_connections (id TEXT PRIMARY KEY, provider TEXT, name TEXT, access_token TEXT, refresh_token TEXT, expires_at INTEGER, test_status TEXT, created_at TEXT, updated_at TEXT)")
             conn.execute("CREATE TABLE model_combos (id TEXT PRIMARY KEY, name TEXT, models TEXT, created_at TEXT, updated_at TEXT)")
 
@@ -53,10 +54,11 @@ class TestOmniWebAuth(unittest.TestCase):
         url = f"http://127.0.0.1:{self.settings.web_port}/"
         try:
             urllib.request.urlopen(url, timeout=3.0)
-            self.fail("Deveria retornar HTTP 401")
+            self.fail("Should return HTTP 401")
         except urllib.error.HTTPError as e:
-            self.assertEqual(e.code, 401)
-            self.assertIn("Basic", e.headers.get("WWW-Authenticate", ""))
+            with e:
+                self.assertEqual(e.code, 401)
+                self.assertIn("Basic", e.headers.get("WWW-Authenticate", ""))
 
     def test_dashboard_accepts_valid_auth(self):
         url = f"http://127.0.0.1:{self.settings.web_port}/api/status"
@@ -73,7 +75,7 @@ class TestOmniWebAuth(unittest.TestCase):
         import http.client
         import urllib.parse
         conn = http.client.HTTPConnection("127.0.0.1", self.settings.web_port, timeout=3.0)
-        body = urllib.parse.urlencode({"usuario": "admin", "senha": "testpassword"})
+        body = urllib.parse.urlencode({"username": "admin", "password": "testpassword"})
         conn.request("POST", "/login", body=body, headers={
             "Content-Type": "application/x-www-form-urlencoded",
             "X-Forwarded-Proto": "https",
@@ -89,7 +91,7 @@ class TestOmniWebAuth(unittest.TestCase):
         import http.client
         import urllib.parse
         conn = http.client.HTTPConnection("127.0.0.1", self.settings.web_port, timeout=3.0)
-        body = urllib.parse.urlencode({"usuario": "admin", "senha": "testpassword"})
+        body = urllib.parse.urlencode({"username": "admin", "password": "testpassword"})
         conn.request("POST", "/login", body=body, headers={
             "Content-Type": "application/x-www-form-urlencoded",
         })

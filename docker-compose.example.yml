@@ -6,17 +6,17 @@ services:
     container_name: omnirtk-router
     hostname: omnirtk-router
     networks:
-      # Duas redes de proposito (ver o bloco `networks:` no fim do arquivo):
-      # a propria, de gestao, onde so o sincronizador desta stack o alcanca; e
-      # a de inferencia, onde o LiteLLM o encontra pelo nome `omnirtk-router`.
+      # Two networks on purpose (see the `networks:` block at the end of the file):
+      # its own management network, where only this stack's synchronizer reaches it;
+      # and the inference network, where LiteLLM finds it by the name `omnirtk-router`.
       - omnirtksync-net
       - rtk-inference-net
     restart: unless-stopped
     ports:
-      # Porta interna 20128 (padrao do OmniRoute); publicada em 8082 no host.
-      # Cada gateway tem a sua porta no host -- 8081 9Router, 8082 OmniRoute,
-      # 8083 LiteLLM -- para que os tres rodem juntos, inclusive ao lado da
-      # stack do artigo, que fica com a 20128.
+      # Internal port 20128 (OmniRoute default); published on 8082 on the host.
+      # Each gateway has its own host port -- 8081 9Router, 8082 OmniRoute,
+      # 8083 LiteLLM -- so all three run together, even alongside the
+      # article's stack, which keeps 20128.
       - "127.0.0.1:8082:20128"
     environment:
       - DATA_DIR=/app/data
@@ -24,22 +24,22 @@ services:
       - HOSTNAME=0.0.0.0
       - NEXT_PUBLIC_BASE_URL=http://localhost:8082
       - NODE_ENV=production
-      # Sem valor de fallback: um default publicado em arquivo de exemplo vira
-      # a senha real de toda implantacao que so copiou e colou. O compose
-      # recusa subir ate que as duas variaveis estejam definidas no .env.
-      - INITIAL_PASSWORD=${INITIAL_PASSWORD:?defina INITIAL_PASSWORD no .env}
-      - JWT_SECRET=${JWT_SECRET:?defina JWT_SECRET no .env (openssl rand -hex 32)}
+      # No fallback value: a default published in an example file becomes the real
+      # password of every deployment that just copied and pasted it. Compose refuses
+      # to start until both variables are set in .env.
+      - INITIAL_PASSWORD=${INITIAL_PASSWORD:?set INITIAL_PASSWORD in .env}
+      - JWT_SECRET=${JWT_SECRET:?set JWT_SECRET in .env (openssl rand -hex 32)}
       - STORAGE_ENCRYPTION_KEY=${STORAGE_ENCRYPTION_KEY:-}
-      # O chat pede uma chave criada no painel. Para atender sem chave, so com a
-      # porta em 127.0.0.1, troque por false.
+      # Chat asks for a key created in the dashboard. To serve without a key, only with
+      # the port on 127.0.0.1, change it to false.
       - REQUIRE_API_KEY=true
-      # O login e a configuracao requireLogin do proprio gateway, ligada por
-      # padrao. Antes de expor a 20128 na rede, leia docs/wiki/Remote-Access.md.
+      # Login is the gateway's own requireLogin setting, enabled by default. Before
+      # exposing 20128 on the network, read docs/wiki/Remote-Access.md.
     volumes:
       - omniroute_data:/app/data
-    # Sem este healthcheck o `condition: service_healthy` la embaixo nao tem o
-    # que esperar, e o compose recusa subir a stack inteira dizendo que a
-    # dependencia nao declara healthcheck.
+    # Without this healthcheck the `condition: service_healthy` further down has
+    # nothing to wait for, and compose refuses to start the whole stack, saying the
+    # dependency declares no healthcheck.
     healthcheck:
       test:
         - CMD-SHELL
@@ -48,14 +48,14 @@ services:
       interval: 15s
       timeout: 5s
       retries: 10
-      # O primeiro boot roda as migracoes e cria o storage.sqlite; da folga.
+      # The first boot runs the migrations and creates storage.sqlite; give it time.
       start_period: 40s
 
   omnirtk-sync:
-    # Mesmo uid do gateway. Os dois compartilham o volume, e este servico
-    # escreve nele: rodando como root, o que ele criasse ficava com dono root
-    # e o omniroute -- que roda como `node` (1000) -- perdia a escrita no
-    # proprio volume, recusando o login com
+    # Same uid as the gateway. The two share the volume, and this service writes to
+    # it: running as root, whatever it created was owned by root and omniroute --
+    # which runs as `node` (1000) -- lost write access to its own volume, refusing
+    # the login with
     # "EACCES: permission denied, mkdir '/app/data/db/backups'".
     user: "1000:1000"
     image: ghcr.io/pathbit/omnirtksync:latest
@@ -65,19 +65,19 @@ services:
       - omnirtksync-net
     restart: unless-stopped
     ports:
-      # Porta interna 9090 (igual no 9RTKSync); publicada em 9092 no host.
-      # O bind em 127.0.0.1 mantem o painel e o SQLite fora da internet.
+      # Internal port 9090 (same in 9RTKSync); published on 9092 on the host.
+      # Binding to 127.0.0.1 keeps the dashboard and the SQLite off the internet.
       - "127.0.0.1:9092:9090"
     volumes:
       - omniroute_data:/app/data
-      # Fora de /root: o usuario 1000 deste servico nao entra em /root (0700 na
-      # imagem), e uma pasta montada ali dentro nunca era lida.
+      # Outside /root: this service's user 1000 cannot enter /root (0700 in the
+      # image), and a folder mounted inside it was never read.
       - ${HOME}:/host:ro
       - omnirtksync_logs:/app/logs
     environment:
       - HOST_HOME=/host
       - DB_PATH=/app/data/storage.sqlite
-      # A chave precisa coincidir com a usada pelo OmniRoute no volume compartilhado.
+      # The key must match the one OmniRoute uses on the shared volume.
       - STORAGE_ENCRYPTION_KEY=${STORAGE_ENCRYPTION_KEY:-}
       - OMNIROUTE_URL=${OMNIROUTE_URL:-http://omnirtk-router:20128}
       - SYNC_INTERVAL=${SYNC_INTERVAL:-300}
@@ -86,11 +86,12 @@ services:
       - WEB_PORT=${WEB_PORT:-9090}
       - DASHBOARD_USER=${DASHBOARD_USER:-admin}
       - DASHBOARD_PASSWORD=${DASHBOARD_PASSWORD:-}
-      # Credencial de emergencia (usuario 'admin' + este valor como senha).
-      # Vazia, e gerada no primeiro boot em .dashboard_recovery; o log diz onde ler.
+      # Emergency credential (user 'admin' + this value as password).
+      # If empty, it is generated on first boot in .dashboard_recovery; the log says
+      # where to read it.
       - DASHBOARD_RECOVERY_HASH=${DASHBOARD_RECOVERY_HASH:-}
-      # Cliente Google, so para renovar sem a credencial do host montada, e um
-      # arquivo de token fora dos caminhos padrao (caminho dentro do container).
+      # Google client, only to refresh without the host credential mounted, and a
+      # token file outside the default paths (path inside the container).
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - GOOGLE_CLIENT_SECRET=${GOOGLE_CLIENT_SECRET:-}
       - ANTIGRAVITY_CLIENT_ID=${ANTIGRAVITY_CLIENT_ID:-}
@@ -98,25 +99,25 @@ services:
       - GEMINI_CLI_CLIENT_ID=${GEMINI_CLI_CLIENT_ID:-}
       - GEMINI_CLI_CLIENT_SECRET=${GEMINI_CLI_CLIENT_SECRET:-}
       - ANTIGRAVITY_TOKEN_PATH=${ANTIGRAVITY_TOKEN_PATH:-}
-      # Entrada federada (SSO). O interruptor de emergencia SO SERVE se chegar
-      # ao container: a documentacao manda subir com SSO_DISABLED=1 quando o
-      # provedor de identidade cai, e sem esta linha a variavel ficaria no .env
-      # do host sem efeito nenhum -- que e exatamente o defeito ja corrigido
-      # aqui uma vez, logo abaixo, com CREDENTIAL_CHECK_*.
+      # Federated sign-in (SSO). The kill switch ONLY WORKS if it reaches the
+      # container: the documentation says to start with SSO_DISABLED=1 when the
+      # identity provider goes down, and without this line the variable would sit in
+      # the host's .env with no effect at all -- exactly the defect already fixed here
+      # once, just below, with CREDENTIAL_CHECK_*.
       - SSO_DISABLED=${SSO_DISABLED:-0}
-      # Atras de proxy reverso ou com nome proprio: ver .env.example.
+      # Behind a reverse proxy or with your own hostname: see .env.example.
       - TRUSTED_PROXIES=${TRUSTED_PROXIES:-}
       - ALLOWED_HOSTS=${ALLOWED_HOSTS:-}
-      # Segredo do cliente OAuth. Vazio por padrao: sem valor aqui, o painel usa
-      # o arquivo .sso_client_secret (modo 0600) gravado pela tela.
+      # OAuth client secret. Empty by default: with no value here, the dashboard uses
+      # the .sso_client_secret file (mode 0600) written from the screen.
       - OIDC_PRIVATE_ORIGINS=${OIDC_PRIVATE_ORIGINS:-}
       - OIDC_CLIENT_SECRET=${OIDC_CLIENT_SECRET:-}
       - CRON_ENABLED=${CRON_ENABLED:-1}
-      # - CRON_INTERVAL=300        # herda SYNC_INTERVAL quando omitido
-      # Validacao viva de credenciais: pergunta ao provedor se a chave ainda e
-      # aceita, em vez de assumir que uma conexao esta saudavel por carregar uma
-      # credencial. Anunciadas no .env.example e lidas pelo Settings, faltava
-      # repassa-las ao container.
+      # - CRON_INTERVAL=300        # inherits SYNC_INTERVAL when omitted
+      # Live credential validation: asks the provider whether the key is still
+      # accepted, instead of assuming a connection is healthy because it holds a
+      # credential. These are listed in .env.example and read by Settings, so they
+      # must also be passed to the container.
       - CREDENTIAL_CHECK_ENABLED=${CREDENTIAL_CHECK_ENABLED:-1}
       - CREDENTIAL_CHECK_TIMEOUT=${CREDENTIAL_CHECK_TIMEOUT:-8}
       - LOG_DIR=${LOG_DIR:-/app/logs}
@@ -124,9 +125,9 @@ services:
       - LOG_LEVEL=${LOG_LEVEL:-INFO}
     depends_on:
       omnirtk-router:
-        # Esperar o gateway ficar saudavel, e nao apenas iniciado: o OmniRoute
-        # cria o storage.sqlite durante o proprio boot, e subir antes disso faz
-        # o primeiro ciclo encontrar o banco ausente.
+        # Wait for the gateway to be healthy, not just started: OmniRoute creates
+        # storage.sqlite during its own boot, and starting before that makes the first
+        # cycle find the database missing.
         condition: service_healthy
     healthcheck:
       test:
@@ -141,32 +142,35 @@ services:
       retries: 3
       start_period: 10s
 
-  # --- Acesso remoto (opcional, nao sobe por padrao) -----------------------
+  # --- Remote access (optional, not started by default) --------------------
   #
-  # Os dois servicos abaixo so existem quando voce pede o perfil:
-  #   docker compose --profile tunel   up -d   # URL publica via Cloudflare
-  #   docker compose --profile tailnet up -d   # no na sua tailnet (nada publicado)
+  # The two services below exist only when you ask for the profile:
+  #   docker compose --profile tunnel   up -d   # public URL through Cloudflare
+  #   docker compose --profile tailnet up -d   # node on your tailnet (nothing published)
   #
-  # ANTES DE LIGAR QUALQUER UM DOS DOIS, leia docs/wiki/Remote-Access.md. O
-  # resumo: deixe REQUIRE_API_KEY=true. Sem chave exigida, o OmniRoute 3.8.56
-  # atendeu o chat de um cliente sem chave nenhuma, e um tunel entrega essa
-  # porta a quem souber a URL. O login e a configuracao requireLogin dele.
-  omnirtk-tunel:
-    # Um container em vez do controle de tunel do painel do gateway: na imagem
-    # do OmniRoute 3.8.56 o cloudflared nao vem instalado, e o que o painel
-    # liga nao aparece no compose. Aqui o tunel e uma peca declarada, que sobe
-    # e desce com o resto e deixa rastro no compose.
+  # BEFORE ENABLING EITHER ONE, read docs/wiki/Remote-Access.md. In short: leave
+  # REQUIRE_API_KEY=true. With no key required, OmniRoute 3.8.56 served chat to a
+  # client with no key at all, and a tunnel hands that port to whoever knows the
+  # URL. Sign-in is its requireLogin setting.
+  # Upgrading: run `pull`, then `up -d --remove-orphans`, or a tunnel started under
+  # the former service name keeps the gateway public.
+  omnirtk-tunnel:
+    # A container instead of the tunnel control in the gateway dashboard: the
+    # OmniRoute 3.8.56 image does not ship cloudflared, and what the dashboard turns
+    # on does not show up in compose. Here the tunnel is a declared piece, which goes
+    # up and down with the rest and leaves a trace in compose.
     image: cloudflare/cloudflared:latest
-    container_name: omnirtk-tunel
-    hostname: omnirtk-tunel
-    profiles: ["tunel"]
+    container_name: omnirtk-tunnel
+    hostname: omnirtk-tunnel
+    # legacy-name: `--profile tunel` still starts it
+    profiles: ["tunnel", "tunel"]
     restart: unless-stopped
-    # Sem TUNNEL_TOKEN: quick tunnel, URL aleatoria a cada subida, zero
-    # configuracao, boa para uma demonstracao. Com TUNNEL_TOKEN de um tunel
-    # nomeado: URL estavel e a possibilidade de por o Cloudflare Access na
-    # frente, que autentica ANTES de a requisicao chegar no gateway. O destino
-    # passa a ser o configurado no tunel, na Cloudflare, e o token chega ao
-    # cloudflared pela variavel de ambiente, fora da linha de comando.
+    # Without TUNNEL_TOKEN: quick tunnel, random URL on every start, zero
+    # configuration, good for a demo. With the TUNNEL_TOKEN of a named tunnel: a
+    # stable URL and the option of putting Cloudflare Access in front, which
+    # authenticates BEFORE the request reaches the gateway. The destination becomes
+    # the one configured in the tunnel, on Cloudflare, and the token reaches
+    # cloudflared through the environment variable, off the command line.
     environment:
       - TUNNEL_TOKEN=${TUNNEL_TOKEN:-}
     command: >-
@@ -178,38 +182,40 @@ services:
       - omnirtk-router
 
   omnirtk-tailnet:
-    # Diferenca que decide a escolha: o tunel da uma URL que QUALQUER UM com o
-    # endereco alcanca; a tailnet so admite dispositivo que voce cadastrou.
-    # Para um painel que le credenciais, a segunda e quase sempre a certa.
+    # The difference that decides the choice: the tunnel gives a URL that ANYONE
+    # with the address can reach; the tailnet only admits devices you registered.
+    # For a dashboard that reads credentials, the second is almost always the right
+    # one.
     image: tailscale/tailscale:latest
     container_name: omnirtk-tailnet
-    # UNICA excecao a regra "container_name igual ao hostname" desta stack, e de
-    # proposito: o hostname deste container vira o nome do no na tailnet, e
-    # `omnirtk` e mais curto que `omnirtk-tailnet`.
+    # The ONLY exception to this stack's "container_name equals hostname" rule, on
+    # purpose: this container's hostname becomes the node name on the tailnet, and
+    # `omnirtk` is shorter than `omnirtk-tailnet`.
     hostname: omnirtk
     profiles: ["tailnet"]
     restart: unless-stopped
     environment:
-      # Gere em https://login.tailscale.com/admin/settings/keys (chave efemera,
-      # para o no sumir sozinho quando o container morrer). Sem `:?` de
-      # proposito: o compose interpola tudo ANTES de filtrar por perfil, entao
-      # exigir aqui cobraria a chave ate de quem nunca vai usar este perfil.
-      # Quem cobra e o proprio container, na partida, e so quando o perfil sobe.
+      # Generate it at https://login.tailscale.com/admin/settings/keys (ephemeral
+      # key, so the node goes away by itself when the container dies). No `:?` on
+      # purpose: compose interpolates everything BEFORE filtering by profile, so
+      # requiring it here would demand the key even from people who never use this
+      # profile. The container itself demands it, at startup, and only when the
+      # profile is up.
       - TS_AUTHKEY=${TS_AUTHKEY:-}
       - TS_STATE_DIR=/var/lib/tailscale
       - TS_USERSPACE=true
-      # Este perfil so poe o no na tailnet: o painel e o gateway NAO ficam
-      # publicados nele. Publicar pede um serve config (TS_SERVE_CONFIG) com o
-      # arquivo montado, que este repositorio nao traz.
+      # This profile only puts the node on the tailnet: the dashboard and the gateway
+      # are NOT published on it. Publishing needs a serve config (TS_SERVE_CONFIG)
+      # with the file mounted, which this repository does not ship.
     volumes:
       - omnirtk_tailnet:/var/lib/tailscale
     networks:
       - omnirtksync-net
 
-  # --- Otimizacao de tokens (opcional) --------------------------------------
+  # --- Token optimization (optional) ---------------------------------------
   #
-  # Comprime payloads de contexto e reduz custos de tokens para agentes de IA (Claude
-  # Code, Cursor, Windsurf) intermediando chamadas antes do gateway:
+  # Compresses context payloads and cuts token costs for AI agents (Claude Code,
+  # Cursor, Windsurf) by sitting between their calls and the gateway:
   #   docker compose --profile headroom up -d
   omnirtk-headroom:
     image: ghcr.io/headroomlabs-ai/headroom:0.46.0
@@ -220,14 +226,14 @@ services:
     ports:
       - "127.0.0.1:8787:8787"
     environment:
-      # A imagem escuta só no loopback; a porta publicada no host é só 127.0.0.1.
+      # The image listens on loopback only; the published host port is 127.0.0.1 only.
       - HEADROOM_HOST=0.0.0.0
       - HEADROOM_PORT=8787
       - HEADROOM_ALLOW_UNAUTHENTICATED_BIND=1
-      # Para onde vai o tráfego: sem isto, direto aos fornecedores.
+      # Where the traffic goes: without this, straight to the providers.
       - OPENAI_TARGET_API_URL=http://omnirtk-router:20128
       - ANTHROPIC_TARGET_API_URL=http://omnirtk-router:20128
-      # A imagem envia estatísticas de uso ao fabricante, a menos que isto diga não.
+      # The image sends usage statistics to its maker unless this says no.
       - HEADROOM_BEACON=off
     networks:
       - omnirtksync-net
@@ -242,27 +248,28 @@ volumes:
 networks:
   omnirtksync-net:
     name: omnirtksync-net
-    # Rede propria da stack. Na rede default, duas stacks no mesmo
-    # daemon resolvem o mesmo nome curto e nao da para saber a qual
-    # gateway o sincronizador se conectou.
+    # The stack's own network. On the default network, two stacks on the same daemon
+    # resolve the same short name and there is no telling which gateway the
+    # synchronizer connected to.
 
-  # POR QUE SAO DUAS REDES
+  # WHY THERE ARE TWO NETWORKS
   #
-  # A de cima e de GESTAO e continua isolada: so o sincronizador desta stack
-  # fala com este gateway. E isso que garante que o painel do OmniRTKSync
-  # nunca leia, sem querer, o gateway do irmao -- antes, com todos na rede
-  # default, o mesmo nome curto resolvia para stacks diferentes e ninguem
-  # sabia a qual gateway o painel estava conectado. Nao desfaca.
+  # The one above is for MANAGEMENT and stays isolated: only this stack's
+  # synchronizer talks to this gateway. That is what guarantees the OmniRTKSync
+  # dashboard never reads the sibling's gateway by accident -- before, with
+  # everyone on the default network, the same short name resolved to different
+  # stacks and nobody knew which gateway the dashboard was connected to. Do not
+  # undo it.
   #
-  # Esta e de INFERENCIA e e compartilhada de proposito: e o unico lugar onde
-  # o LiteLLM (litellmrtk-router) e os gateways se enxergam, para que uma
-  # requisicao que chega no LiteLLM possa sair por
-  # http://omnirtk-router:20128/v1. So os gateways e o LiteLLM entram nela;
-  # os sincronizadores NAO -- eles nao tem o que fazer no caminho de
-  # inferencia, e mante-los de fora preserva o isolamento de gestao.
+  # This one is for INFERENCE and is shared on purpose: it is the only place where
+  # LiteLLM (litellmrtk-router) and the gateways see each other, so that a request
+  # arriving at LiteLLM can leave through
+  # http://omnirtk-router:20128/v1. Only the gateways and LiteLLM join it;
+  # the synchronizers do NOT -- they have nothing to do on the inference path,
+  # and keeping them out preserves the management isolation.
   #
-  # `external: true` porque a rede e compartilhada pelas tres stacks: ela nao
-  # pertence a nenhuma, nasce e morre fora do ciclo de vida de qualquer uma:
+  # `external: true` because the network is shared by the three stacks: it belongs
+  # to none, and is created and removed outside the life cycle of any of them:
   #     docker network create rtk-inference-net
   rtk-inference-net:
     name: rtk-inference-net

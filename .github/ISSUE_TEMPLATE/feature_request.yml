@@ -1,21 +1,21 @@
-name: Sugestão de Melhoria / Provedor
-description: Sugira uma nova funcionalidade, provedor ou melhoria para o OmniRTKSync
+name: Improvement / Provider Suggestion
+description: Suggest a new feature, provider or improvement for OmniRTKSync
 title: "[FEAT] "
 labels: ["enhancement"]
 body:
   - type: markdown
     attributes:
       value: |
-        Obrigado por propor melhorias para o OmniRTKSync!
+        Thanks for suggesting improvements to OmniRTKSync!
   - type: textarea
     id: idea
     attributes:
-      label: Descrição da Sugestão
-      description: Explique detalhadamente o caso de uso ou a melhoria desejada
+      label: Suggestion Description
+      description: Explain in detail the use case or the improvement you want
     validations:
       required: true
   - type: textarea
     id: context
     attributes:
-      label: Contexto no OmniRoute
-      description: Como o OmniRoute gerencia essa conexão e de que forma o OmniRTKSync deve interagir?
+      label: Context in OmniRoute
+      description: How does OmniRoute manage this connection and how should OmniRTKSync interact with it?
