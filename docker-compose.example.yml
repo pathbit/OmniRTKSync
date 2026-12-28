@@ -151,8 +151,8 @@ services:
   # REQUIRE_API_KEY=true. With no key required, OmniRoute 3.8.56 served chat to a
   # client with no key at all, and a tunnel hands that port to whoever knows the
   # URL. Sign-in is its requireLogin setting.
-  # Upgrading: run `up -d --remove-orphans` once, or a tunnel started under the
-  # former service name keeps the gateway public.
+  # Upgrading: run `pull`, then `up -d --remove-orphans`, or a tunnel started under
+  # the former service name keeps the gateway public.
   omnirtk-tunnel:
     # A container instead of the tunnel control in the gateway dashboard: the
     # OmniRoute 3.8.56 image does not ship cloudflared, and what the dashboard turns
