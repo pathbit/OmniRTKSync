@@ -96,7 +96,7 @@ password.
    other dashboard state files, with mode `0600`. The log names the file, never the value:
 
 ```
-[AUTH] Credencial de recuperacao gerada para o usuario 'admin'. Leia com: docker exec <container> cat /app/data/.dashboard_recovery  (ou fixe a sua com DASHBOARD_RECOVERY_HASH)
+[AUTH] Recovery credential generated for user 'admin'. Read it with: docker exec <container> cat /app/data/.dashboard_recovery  (or set your own with DASHBOARD_RECOVERY_HASH)
 ```
 
 **Retrieving it**

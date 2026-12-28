@@ -73,12 +73,12 @@ If the numbers still look wrong, the synchronizer may not be writing at all — 
 
 ---
 
-## Log: `Nada foi gravado: a credencial guardada não pôde ser decifrada com a chave em uso`
+## Log: `Nothing was written: the stored credential could not be decrypted with the key in use`
 
 **Cause.** The key in use is not the one the gateway encrypted with — usually a
 `STORAGE_ENCRYPTION_KEY` that was typed or generated instead of copied. Nothing is written, and
-`--once` exits `1`. The same cause gives `Refresh token cifrado (enc:v1) que a chave em uso não
-decifra: nada foi enviado ao provedor`. An account whose tokens are still stored in plaintext gets
+`--once` exits `1`. The same cause gives `Encrypted refresh token (enc:v1) that the key in use
+cannot decrypt: nothing was sent to the provider`. An account whose tokens are still stored in plaintext gets
 the same line when the key in use, or no key at all, opens none of the values the gateway
 encrypted in the table: plaintext proves no key, so the rest of the table is asked.
 
@@ -88,7 +88,7 @@ a volume that already has data. Where the key is read from, per gateway:
 
 ---
 
-## `... não tem o schema do OmniRoute`
+## `... does not have the OmniRoute schema`
 
 **Cause.** The file at `DB_PATH` is another project's database, or a table or column this
 synchronizer needs is missing. Nothing is read or written.
@@ -98,7 +98,7 @@ messages, are in [Gateway Variants](Gateway-Variants.md).
 
 ---
 
-## `Este gateway guarda o estado em arquivos JSON`
+## `This gateway keeps its state in JSON files`
 
 **Cause.** The folder of `DB_PATH` holds the JSON state files of omniroute-rust and no
 `storage.sqlite`. **Fix.** None: that gateway is not supported. See
@@ -106,7 +106,7 @@ messages, are in [Gateway Variants](Gateway-Variants.md).
 
 ---
 
-## `Sem permissão para ler ...` or `Sem permissão para acessar ...`
+## `No permission to read ...` or `No permission to access ...`
 
 **Cause.** The container user is not the user that owns the gateway's files; the message names
 both uids. **Fix.** Set `user:` of the synchronizer service to the uid of the gateway process
@@ -115,7 +115,7 @@ the connections and exits `1`, `/healthz` answers `503 DATABASE_NOT_READY` and e
 
 ---
 
-## `Credencial de recuperacao gerada ..., mas nao foi possivel grava-la`
+## `Recovery credential generated ..., but it could not be written`
 
 **Cause.** The process cannot write in `DATA_DIR` (by default the folder of `DB_PATH`). The
 recovery credential exists only until the process ends and cannot be read.
@@ -164,7 +164,7 @@ The file log is best-effort — the synchronizer never refuses to start because 
 you will see:
 
 ```
-[LOG] Log em arquivo indisponivel em /app/logs: [Errno 13] Permission denied: '/app/logs/omnirtksync.log'
+[LOG] Log file unavailable in /app/logs: [Errno 13] Permission denied: '/app/logs/omnirtksync.log'
 ```
 
 Fix the volume permissions, or point `LOG_DIR` somewhere writable. Events keep going to stdout
@@ -186,7 +186,7 @@ differ.
 Three separate causes, worth telling apart:
 
 - **Expired rate-limit lock.** The synchronizer clears `rate_limited_until` once its deadline has
-  passed; check the scheduler **Logs** for `Trava de rate limit vencida removida`. A limit still
+  passed; check the scheduler **Logs** for `Expired rate-limit lock removed`. A limit still
   running is left alone, and a renewal does not clear it.
 - **A state the gateway decided.** An account the gateway marked `banned`, `expired`,
   `deactivated` or `credits_exhausted`, or one disabled in the gateway, is not reset by the

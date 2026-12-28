@@ -163,7 +163,7 @@ coluna de saúde da tabela de conexões (chave `health.rate_limited` em `src/omn
 `HEALTH_PRESENTATION` em `src/omni_rtksync/render.py`). Onde essa coluna fica: [Dashboard](Dashboard.md).
 
 **O contador que fecha o laço.** Vencido o prazo, o sincronizador limpa a trava e
-registra `Trava de rate limit vencida removida`
+registra `Expired rate-limit lock removed`
 (`OmniSyncEngine._sync_all_locked`, `src/omni_rtksync/cli.py`). Essas entradas se acumulam no modal de
 **Logs** do agendador. Contá-las por conta por dia durante uma semana é a única
 evidência que de fato fecha a conta: conta que trava todo dia está
@@ -388,7 +388,7 @@ campos numéricos de `usage`, o `message.id` e o `timestamp`, sem tocar em
 conteúdo de conversa, deduplica por `message.id` e imprime o fator de inflação
 que a deduplicação remove. O `--until ISO` congela o corpus num instante passado,
 e é isso que torna um número publicado conferível. `tools/sizing.py` resolve as
-tabelas acima e rotula cada entrada como `medido`, `publicado` ou `arbitrado` nas
+tabelas acima e rotula cada entrada como `measured`, `published` ou `chosen` nas
 primeiras linhas da saída, com o comando exato da medição: a cadeia da medição
 até a tabela é para ser percorrida de trás para frente. Troque as constantes
 pelas suas e recalcule.

@@ -156,25 +156,25 @@ full command:
 `[SOURCE: output of the command above, history of ONE machine, cut at 2026-09-13T00:00:00Z]`
 
 ```
-historico lido                             : ~/.claude/projects/**/*.jsonl
-corte (--until)                            : 2026-09-13T00:00:00Z
-sessoes analisadas                         : 114
-turnos unicos (dedup por message.id)        : 6648
-T_in  entrada que conta p/ ITPM  mediana    : 4178
-T_in  entrada que conta p/ ITPM  p90        : 8227
-T_out saida                      mediana    : 706
-T_out saida                      p90        : 1361
-T_cache leitura de cache         mediana    : 83413
-T_tot entrada total (conta+cache) mediana   : 88353
-T_tot entrada total (conta+cache) p90       : 303214
-R_h   requisicoes por hora ativa mediana    : 194
-R_h   requisicoes por hora ativa p90        : 343
-fracao de leitura de cache no total         : 98.3%
-razao entrada total / entrada que conta     : 21.1x
-pico de sessoes simultaneas                 : 13
-linhas de resposta (com usage)              : 34305
-message.id distintos                        : 15905
-inflacao de contar linha e nao resposta     : 2.16x
+history read                                : ~/.claude/projects/**/*.jsonl
+cutoff (--until)                            : 2026-09-13T00:00:00Z
+sessions analyzed                           : 114
+unique turns (dedup by message.id)          : 6648
+T_in  input counted for ITPM     median     : 4178
+T_in  input counted for ITPM     p90        : 8227
+T_out output                     median     : 706
+T_out output                     p90        : 1361
+T_cache cache read               median     : 83413
+T_tot total input (counted+cache) median    : 88353
+T_tot total input (counted+cache) p90       : 303214
+R_h   requests per active hour   median     : 194
+R_h   requests per active hour   p90        : 343
+cache read share of total                   : 98.3%
+total input / counted input ratio           : 21.1x
+peak concurrent sessions                    : 13
+response lines (with usage)                 : 34305
+distinct message.id                         : 15905
+inflation from counting lines, not responses: 2.16x
 ```
 
 Run it **without** `--until` and you get today's history instead — larger, and
@@ -294,7 +294,7 @@ health column of the connections table (key `health.rate_limited` in `src/omni_r
 column sits.
 
 **The counter that closes the loop.** When the deadline passes, the sync clears
-the hold and records the action as `Trava de rate limit vencida removida`
+the hold and records the action as `Expired rate-limit lock removed`
 (`OmniSyncEngine._sync_all_locked`, `src/omni_rtksync/cli.py`). Those entries accumulate in the scheduler
 **Logs** modal, one per cycle. Counting them per account per day for a week is
 the only evidence that actually settles whether `L` was right: an account that
@@ -648,7 +648,7 @@ the page: `git ls-files tools/` has to list both of them.
 | Script | What it produces |
 | :--- | :--- |
 | `tools/measure_agent_usage.py` | The measured demand profile. Reads **only** the numeric `usage` fields, `message.id` and `timestamp` from Claude Code history — no conversation content is read, aggregated or printed. Deduplicates by `message.id`, and prints the inflation factor that deduplication removes. `--until ISO` freezes the corpus at a past instant, which is what makes a published number checkable. |
-| `tools/sizing.py` | The two sizing tables and the burst slack. Its first four lines of output label every input as `medido`, `publicado` or `arbitrado`, with the exact measurement command — the chain from history to table is meant to be walked backwards. Replace the constants with your own and recalculate. |
+| `tools/sizing.py` | The two sizing tables and the burst slack. Its first four lines of output label every input as `measured`, `published` or `chosen`, with the exact measurement command — the chain from history to table is meant to be walked backwards. Replace the constants with your own and recalculate. |
 
 The numbers on this page come from three different places and the difference is
 the whole point:
