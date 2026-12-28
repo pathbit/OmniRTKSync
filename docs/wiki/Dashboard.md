@@ -78,10 +78,11 @@ The in-memory history keeps the last cycles; the durable record is the file log
 
 ## Language
 
-The default is **Português**; **English** and **Español** are in the flag menu. The choice is
-saved in `ui_prefs.sqlite`, a database of the synchronizer's own, never in the gateway's
+New installations start in **English**; **Português** and **Español** are in the flag menu. An
+installation upgraded from 1.1.0 where nobody had chosen a language stays in Portuguese. The choice
+is saved in `ui_prefs.sqlite`, a database of the synchronizer's own, never in the gateway's
 database; the browser keeps a copy in a cookie and in its own storage. A missing translation
-falls back to Portuguese, then to English.
+falls back to English.
 
 ---
 

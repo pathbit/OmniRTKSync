@@ -38,6 +38,14 @@ parameters and the compose profile `tunel` still work. What may need an action f
   line prints `[ERROR]` instead of `[ERRO]`. Update any alert that searches for the old tags.
 - **Renamed tools, with no shim:** `tools/testa_saida_de_rede` is now `tools/check_egress.sh`, and
   `tools/valida_docs` is now `tools/validate_docs.py`.
+- **Log messages are in English.** 1.1.0 wrote them in Portuguese: update alerts that match the
+  text.
+- **Failed sign-ins are logged twice,** in the new words and in the 1.1.0 ones
+  (`[LOGIN] credential refused on the form, from …` and
+  `[LOGIN] credencial recusada no formulário, de …`), so filters such as fail2ban keep matching.
+  A filter that matches any `[LOGIN]` line counts each failure twice.
+- **Language.** New installations start in English. An existing installation where nobody chose a
+  language stays in Portuguese. A container without a data volume counts as new.
 
 ---
 

@@ -212,11 +212,11 @@ credentials**, one connection per account. Unit: **total tokens**, cache reads
 included, per the rule above. `W_h = 5 h` is published; the other two inputs are
 not measurements and are not dressed as such:
 
-> **`c = 0.6` and slack 30% are arbitrated.** Nobody measured them here. `c` is
+> **`c = 0.6` and slack 30% are chosen.** Nobody measured them here. `c` is
 > the fraction of the team requesting at the same instant, and the formula table
 > above says plainly that it has to be measured — on your own team, by counting
 > concurrent sessions, not by reading this page. It is printed at the top of
-> `tools/sizing.py`'s output under the label `arbitrado` precisely so it never
+> `tools/sizing.py`'s output under the label `chosen` precisely so it never
 > gets quoted as a finding. Section "`c` moves the answer more than `N` does"
 > below is the reason to care: this is the single input that most deserves your
 > own measurement.
@@ -243,7 +243,7 @@ OmniRoute also holds plain API keys — four of the five connections in the
 install inspected here are keys, not OAuth accounts (the query and its output are
 both in the quota-subsystem section below). For those the cap **is**
 published, so the table
-resolves. Unit: **uncached input tokens**. Slack 30%, `c` arbitrated as above and
+resolves. Unit: **uncached input tokens**. Slack 30%, `c` chosen as above and
 varied on purpose to show how much it moves.
 
 | Profile | Developers | `c` | `U_sim` | RPM | Input/min | Output/min | Minimum tier |

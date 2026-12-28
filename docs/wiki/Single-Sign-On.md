@@ -56,7 +56,7 @@ tabs, OpenID Connect and SAML 2.0.
 | Field | What goes in it |
 |---|---|
 | Public dashboard address | `https://panel.example.com` — exact, no trailing slash |
-| Return address | shown, not typed. Copy it to the provider |
+| Redirect URI to register at the provider | shown, not typed. Copy it to the provider |
 | Issuer | `https://accounts.google.com`, or whatever your provider publishes |
 | Client ID | from the application you register at the provider |
 | Client secret | from the same place. Write-only: see below |
@@ -94,12 +94,13 @@ survives you changing your password.
    Fill in the app name and the support e-mail.
 3. **APIs & Services → Credentials → Create credentials → OAuth client ID.**
    Application type: **Web application**.
-4. Under **Authorised redirect URIs**, paste the *Return address* the dashboard showed you. It ends in
+4. Under **Authorized redirect URIs**, paste the *Redirect URI to register at the provider* shown by
+   the dashboard. It ends in
    `/sso/oidc/callback`. It must match character for character, including `https` and the port if
    there is one.
 5. Save. Google shows the client ID and client secret once — copy both into the dashboard now.
 6. In the dashboard: issuer `https://accounts.google.com`, allowed domains = your Workspace domain,
-   active provider = OpenID Connect, type your dashboard password, save.
+   **Enable OpenID Connect (OIDC)** on, type your dashboard password, save.
 7. Sign out and look at the sign-in screen. Below the password form there is now a
    **Sign in with accounts.google.com** button.
 
