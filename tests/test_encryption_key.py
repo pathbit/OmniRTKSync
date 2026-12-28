@@ -329,7 +329,7 @@ class PlaintextRowDoesNotProveTheKey(TempFolder):
     def setUp(self):
         super().setUp()
         # The gateway encrypts: it wrote this connection, with its own key.
-        self.insert_row("k1", "openai", api_key=encrypt("sk-fake-do-gateway", secret=GATEWAY_KEY))
+        self.insert_row("k1", "openai", api_key=encrypt("sk-fake-gateway", secret=GATEWAY_KEY))
         # An old OAuth account, still in plaintext.
         self.insert_row("c1", "codex", access_token="fake-access-plaintext", email="owner@example.invalid",
                     refresh_token="fake-refresh-plaintext", expires_at="2020-01-01T00:00:00.000Z")
@@ -393,7 +393,7 @@ class HostApiKeyIsNotReportedAsSaved(TempFolder):
         self.insert_row("k1", "claude", api_key="sk-fake-stored-in-gateway", test_status="active")
         os.makedirs(os.path.join(self.host, ".claude"))
         with open(os.path.join(self.host, ".claude", "settings.json"), "w", encoding="utf-8") as file_path:
-            json.dump({"env": {"ANTHROPIC_API_KEY": "sk-fake-do-host"}}, file_path)
+            json.dump({"env": {"ANTHROPIC_API_KEY": "sk-fake-host"}}, file_path)
         with patch("omni_rtksync.cli.log_msg") as record:
             digest = self.engine().sync_all()
         self.assertEqual(digest["refreshed"], 0, "nothing was refreshed: the key is not written")
@@ -416,13 +416,13 @@ class HostApiKeyIsNotReportedAsSaved(TempFolder):
         )
         os.makedirs(os.path.join(self.host, ".claude"))
         with open(os.path.join(self.host, ".claude", "settings.json"), "w", encoding="utf-8") as file_path:
-            json.dump({"env": {"ANTHROPIC_API_KEY": "sk-fake-do-host"}}, file_path)
+            json.dump({"env": {"ANTHROPIC_API_KEY": "sk-fake-host"}}, file_path)
         was_sent = []
 
         def opener(req, timeout=None):
             was_sent.append((req.full_url, " ".join(value for _, value in req.header_items())))
             # The provider refuses the host key and accepts the gateway's.
-            code = 401 if "sk-fake-do-host" in was_sent[-1][1] else 400
+            code = 401 if "sk-fake-host" in was_sent[-1][1] else 400
             raise urllib.error.HTTPError(req.full_url, code, "fake response", {}, io.BytesIO(b"{}"))
 
         engine = self.engine()
@@ -431,7 +431,7 @@ class HostApiKeyIsNotReportedAsSaved(TempFolder):
         with patch("omni_rtksync.cli.log_msg"):
             engine.sync_all()
         self.assertEqual(len(was_sent), 1, "the probe has to go out once")
-        self.assertNotIn("sk-fake-do-host", was_sent[0][1], f"the host key went out to {was_sent[0][0]}")
+        self.assertNotIn("sk-fake-host", was_sent[0][1], f"the host key went out to {was_sent[0][0]}")
         self.assertIn("sk-fake-stored-in-gateway", was_sent[0][1])
         self.assertEqual(self.stored_row("k1")["test_status"], "active",
                          "the stored verdict has to be that of the key the gateway uses")
@@ -505,7 +505,7 @@ class CiphertextNeverLeaves(TempFolder):
     def test_an_unreadable_stored_api_key_is_not_compared_with_the_host(self):
         os.makedirs(os.path.join(self.host, ".claude"))
         with open(os.path.join(self.host, ".claude", "settings.json"), "w", encoding="utf-8") as file_path:
-            json.dump({"env": {"ANTHROPIC_API_KEY": "sk-fake-do-host"}}, file_path)
+            json.dump({"env": {"ANTHROPIC_API_KEY": "sk-fake-host"}}, file_path)
         provider = ApiKeyProvider(discovery=HostDiscoveryEngine(host_home=self.host))
         renewed, data, _ = provider.check_and_refresh(
             {"provider": "claude", "hasApiKey": True, "apiKey": UNREADABLE}

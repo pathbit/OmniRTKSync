@@ -50,7 +50,7 @@ from omni_rtksync.gateway import GoogleProvider, HostDiscoveryEngine  # noqa: E4
 
 # The fixed discovery candidate (/root/.gemini in the container) obeys neither
 # HOME nor HOST_HOME, and for whoever runs the suite as root it IS the home folder.
-CONTAINER_GEMINI = os.path.join(TEST_HOME, "gemini-do-container")
+CONTAINER_GEMINI = os.path.join(TEST_HOME, "gemini-container")
 config.CONTAINER_GEMINI_DIR = CONTAINER_GEMINI
 gateway.CONTAINER_GEMINI_DIR = CONTAINER_GEMINI
 
@@ -168,8 +168,8 @@ class MissingHostHome(unittest.TestCase):
             "access_token TEXT, refresh_token TEXT, expires_at TEXT, test_status TEXT, updated_at TEXT)"
         )
         conn.execute(
-            "INSERT INTO provider_connections VALUES ('c1', 'codex', 'fake-codex', 'fake-access-do-gateway', "
-            "'fake-refresh-do-gateway', '2099-01-01T00:00:00.000Z', 'active', '2026-01-01T00:00:00.000Z')"
+            "INSERT INTO provider_connections VALUES ('c1', 'codex', 'fake-codex', 'fake-access-gateway', "
+            "'fake-refresh-gateway', '2099-01-01T00:00:00.000Z', 'active', '2026-01-01T00:00:00.000Z')"
         )
         conn.commit()
         conn.close()
@@ -181,7 +181,7 @@ class MissingHostHome(unittest.TestCase):
         conn = sqlite3.connect(db)
         self.assertEqual(
             conn.execute("SELECT access_token, updated_at FROM provider_connections").fetchone(),
-            ("fake-access-do-gateway", "2026-01-01T00:00:00.000Z"),
+            ("fake-access-gateway", "2026-01-01T00:00:00.000Z"),
         )
         conn.close()
         warnings_seen = [c.args[1] for c in record.call_args_list if c.args[0] == "WARNING"]
