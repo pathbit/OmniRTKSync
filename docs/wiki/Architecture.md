@@ -28,9 +28,9 @@ state the gateway keeps about its own connections.
 
 | Module | Responsibility |
 | :--- | :--- |
-| `cli.py` | Argument parsing, bootstrap of logging and the recovery hash, entry points, and `OmniSyncEngine.sync_all()`: one full pass over every connection. |
+| `cli.py` | Argument parsing, bootstrap of logging and the recovery credential, entry points, and `OmniSyncEngine.sync_all()`: one full pass over every connection. |
 | `cron.py` | Background scheduler; keeps per-cycle history with the actions each produced. |
-| `identidade.py` | The only file that may differ from the sibling projects: name, colours, icon, ports, gateway. |
+| `identity.py` | The only file that may differ from the sibling projects: name, colours, icon, ports, gateway. |
 | `gateway.py` | Everything this synchronizer knows about the gateway: SQLite reads and writes, host credential discovery, and one handler per credential family (Google, generic OAuth, API key, local). Combos are read, never written. |
 | `models.py` | `ConnectionRecord` and its derived properties (`is_oauth`, `is_local`, `remaining_seconds`, `health_status`). |
 | `normalizer.py` | `parse_expiry_to_ms()`: an expiry in any stored form, as milliseconds. |
@@ -38,6 +38,7 @@ state the gateway keeps about its own connections.
 | `render.py` | Server-side HTML rendering. |
 | `i18n.py`, `prefs.py` | Interface language and its SQLite persistence. |
 | `auth.py`, `logs.py` | Credential rules and the persistent file log. |
+| `legacy.py` | Old routes, form fields, query parameters and log tags that are still accepted. |
 
 ---
 
@@ -109,15 +110,14 @@ see [Upstream Fixes](Upstream-Fixes.md).
 
 ## Web layer
 
-- `ThreadingHTTPServer` with `daemon_threads`. A single-threaded server meant one slow request
-  blocked the health probe.
+- `ThreadingHTTPServer` with `daemon_threads`, so a slow request does not block the health probe.
 - The gateway probe is cached for 30 s, so `/healthz` does not cost an outbound HTTP call per
   call.
 - Client disconnects (`BrokenPipe`, `ConnectionReset`, `ConnectionAborted`) are swallowed; real
   errors still reach the default handler.
 - Every page is built by `render.py` with the data already embedded — the database never leaves
   the server process.
-- Actions are POST-Redirect-GET under `/acoes/*`.
+- Actions are POST-Redirect-GET under `/actions/*`.
 
 ---
 
@@ -132,7 +132,6 @@ Written next to the database (or `DATA_DIR`), never inside the gateway's schema:
 | `ui_prefs.sqlite` | Interface language and the credentials set from the screen (the password as a PBKDF2 hash). |
 | `logs/omnirtksync.log` | Rotating persistent log. |
 
-
 ## Encryption at rest
 
 OmniRoute can encrypt `access_token`, `refresh_token` and `api_key` in place, prefixing the stored
@@ -142,7 +141,7 @@ read encrypted credentials and to write renewed tokens in the same format. The k
 database: see [Gateway Variants](Gateway-Variants.md).
 
 The synchronizer preserves legacy plaintext reads. When a stored token cannot be decrypted, it is
-not replaced, nothing is sent to the provider and the cycle logs a `FALHA`. A token still stored in
+not replaced, nothing is sent to the provider and the cycle logs a `FAILURE`. A token still stored in
 plaintext is not replaced either while the table holds encrypted values and the key in use opens
 none of them.
 A value with the `enc:v1:` prefix is already ciphertext and the encryption helper leaves it intact.

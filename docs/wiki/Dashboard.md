@@ -1,6 +1,6 @@
 # Dashboard
 
-The panel is **rendered on the server**. The HTML arrives with the data already embedded; the
+The dashboard is **rendered on the server**. The HTML arrives with the data already embedded; the
 browser never queries the SQLite database, and the page works with JavaScript disabled. jQuery
 and Bootstrap only provide comfort — modals, the dropdown, and disabling a button once clicked.
 
@@ -40,9 +40,7 @@ hits the server.
 
 ## Renewal diagnosis
 
-The single most useful piece of information, shown in the **details modal** each connection's
-**Details** button opens. Previously the panel showed only `0 renewed`, with no way to tell
-"nothing needed renewing" from "renewal failed". Now each connection carries the reason:
+Each connection says why it was or was not renewed, in the modal its **Details** button opens:
 
 | Diagnosis | Meaning |
 | :--- | :--- |
@@ -80,22 +78,17 @@ The in-memory history keeps the last cycles; the durable record is the file log
 
 ## Language
 
-Default **Português**, with **English** and **Español** in the flag dropdown (real flag icons from
-`flag-icons`, not emoji).
-
-The choice is persisted in **SQLite** — `ui_prefs.sqlite`, a database of the synchronizer's own,
-next to the other panel state files. Never in the gateway's database (that would couple our schema
-to theirs), and not only in the browser, which keeps a copy in a cookie and in its own storage
-(that copy dies with the browser profile).
-
-A missing translation key falls back to Portuguese, then to English.
+The default is **Português**; **English** and **Español** are in the flag menu. The choice is
+saved in `ui_prefs.sqlite`, a database of the synchronizer's own, never in the gateway's
+database; the browser keeps a copy in a cookie and in its own storage. A missing translation
+falls back to Portuguese, then to English.
 
 ---
 
 ## Local providers
 
-An Ollama, vLLM or LM Studio instance usually needs a facade API key, which used to make it show
-up as a cloud provider. It is now recognised as **Local** and its row carries the `baseUrl` and
+An Ollama, vLLM or LM Studio instance is recognised as **Local**, even with a facade API key, and
+its row carries the `baseUrl` and
 the models the instance actually serves, discovered through `/api/tags` or `/v1/models`.
 
 An instance that stops answering is marked `unreachable` and shows the **Unreachable** badge,
@@ -109,13 +102,8 @@ name or a single-word host name, such as a Docker service (`http://ollama:11434`
 
 ## Security
 
-- No access token, refresh token or API key is ever rendered.
-- `Cache-Control: no-store`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`,
-  `Referrer-Policy: same-origin`.
-- `/api/status` no longer sends `Access-Control-Allow-Origin: *`.
-- Publish the port on `127.0.0.1` only.
-
-More in [Authentication](Authentication.md).
+No access token, refresh token or API key is ever rendered. Publish the port on `127.0.0.1`
+only; see [Authentication](Authentication.md#hardening).
 
 ---
 

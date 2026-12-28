@@ -66,7 +66,9 @@ purpose.
 [2026-09-12 13:51:58] [WARNING] [AUTH] Credencial de recuperacao gerada para o usuario 'admin'. Leia com: docker exec <container> cat /app/data/.dashboard_recovery ...
 ```
 
-Prefixes: `CRON`, `STATUS`, `INFO`, `OK`, `SUCESSO`, `AVISO`, `FALHA`, `DISCOVERY`, `AUTH`, `SSO`, `LOG`.
+Tags: `CRON`, `STATUS`, `OK`, `SUCCESS`, `FAILURE`, `DISCOVERY`, `AUTH`, `LOGIN`, `SSO`, `LOG`
+and `DASHBOARD`. The level follows the tag: a `FAILURE` line is written at `ERROR`. A line whose
+tag would only repeat its level (`INFO`, `WARNING`, `ERROR`) has no tag.
 
 ---
 

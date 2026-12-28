@@ -19,8 +19,8 @@ connections table opens:
 
 | Diagnosis | Meaning | Action |
 | :--- | :--- | :--- |
-| `No expiry recorded` | The connection has no `expiresAt`. | It will be renewed on the next sweep; if it persists, check the gateway wrote the field. |
-| `The stored expiry cannot be read` | `expiresAt` holds a value that is not a date. | Fix it in the gateway, or reconnect the account. |
+| `No expiry recorded` | The connection has no `expires_at`. | It will be renewed on the next sweep; if it persists, check the gateway wrote the field. |
+| `The stored expiry cannot be read` | `expires_at` holds a value that is not a date. | Fix it in the gateway, or reconnect the account. |
 | `Token expired` | Renewal is due but has not succeeded. | Open **Logs** on the scheduler card — the failing cycle carries the provider error. |
 | `Local instance did not answer the model catalog` | The local Ollama/vLLM is down. | Check the instance and its `baseUrl`. |
 
@@ -150,7 +150,7 @@ To pin your own instead of relying on the generated one, set `DASHBOARD_RECOVERY
 
 ---
 
-## The panel refuses to change the password (`409 Conflict` on the API)
+## The dashboard refuses to change the password (`409 Conflict` on the API)
 
 The service is in headless mode: `DASHBOARD_PASSWORD` is set in the environment, which makes the
 environment the source of truth. Change it there and restart, or leave it empty to hand control
