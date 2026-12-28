@@ -2,6 +2,8 @@
 
 *(Versão em português ao final.)*
 
+**Private OIDC providers.** By default, the dashboard connects directly to public HTTPS addresses. For an internal provider, set `OIDC_PRIVATE_ORIGINS` in the service environment to its exact origins, separated by commas (for example, `https://idp.internal:8443`). Include the scheme and any explicit port. Omit the path. Restart the service before testing. HTTP is limited to explicitly listed loopback origins.
+
 The panel can accept a second way in: an identity provider you already run — Google Workspace,
 Microsoft Entra ID, Okta, Keycloak — through **OpenID Connect**. It is optional and off by default.
 The local user and password form stays unless you turn off **Local login (Username and password)**
