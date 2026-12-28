@@ -12,8 +12,7 @@ import os
 import re
 import sqlite3
 import tempfile
-import unittest
-from unittest import mock
+import unittest.mock
 
 from omni_rtksync.gateway import (
     ARQUIVOS_DE_ESTADO_JSON,
@@ -154,7 +153,7 @@ def recusas_como_a_pagina_as_cita() -> list:
         falta = re.search(r": (falta a coluna [\w.]+)\. ", recusa()).group(1)
         citadas.append(falta.rsplit(".", 1)[0] + ".<coluna>")
 
-        with mock.patch("omni_rtksync.gateway.os.access", return_value=False):
+        with unittest.mock.patch("omni_rtksync.gateway.os.access", return_value=False):
             sem_leitura = recusa()
         uid = os.getuid()
         citadas.append(
@@ -170,7 +169,7 @@ def recusas_como_a_pagina_as_cita() -> list:
         for nome in ARQUIVOS_DE_SEGREDOS_DO_GATEWAY:
             with open(os.path.join(pasta, nome), "w", encoding="utf-8") as f:
                 f.write("STORAGE_ENCRYPTION_KEY=valor-falso\n")
-            with mock.patch.dict(os.environ, {"STORAGE_ENCRYPTION_KEY": ""}):
+            with unittest.mock.patch.dict(os.environ, {"STORAGE_ENCRYPTION_KEY": ""}):
                 citadas.append("origem = " + chave_de_cifra(banco)[1].replace(pasta, "/app/data"))
             os.remove(os.path.join(pasta, nome))
     return citadas
@@ -190,12 +189,12 @@ def ordem_da_chave_no_codigo() -> list:
             with open(os.path.join(pasta, nome), "w", encoding="utf-8") as f:
                 f.write(f"{variavel}=valor-falso-de-{nome}\n")
 
-        with mock.patch.dict(os.environ, {variavel: "valor-falso-do-ambiente"}):
+        with unittest.mock.patch.dict(os.environ, {variavel: "valor-falso-do-ambiente"}):
             assert chave_de_cifra(banco)[1] == ORIGEM_AMBIENTE, "o ambiente não venceu os arquivos"
         ordem.append(variavel)
 
         restantes = list(ARQUIVOS_DE_SEGREDOS_DO_GATEWAY)
-        with mock.patch.dict(os.environ, {variavel: ""}):
+        with unittest.mock.patch.dict(os.environ, {variavel: ""}):
             while restantes:
                 origem = chave_de_cifra(banco)[1]
                 vencedor = next(nome for nome in restantes if origem.startswith(nome + " ("))

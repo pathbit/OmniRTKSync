@@ -12,7 +12,6 @@ import unittest.mock
 from omni_rtksync.cli import OmniSyncEngine
 from omni_rtksync.config import Settings
 from omni_rtksync.gateway import (
-    ApiKeyProvider,
     GenericOAuthProvider,
     GoogleProvider,
     HostDiscoveryEngine,
@@ -84,6 +83,17 @@ class AccountsOfTheSameProvider(HostHome):
         with unittest.mock.patch.object(GoogleProvider, "refresh", return_value=(False, None, "no network")) as sent:
             self.cycle()
         sent.assert_not_called()
+
+    def test_another_account_uses_its_own_refresh_token_with_the_same_app(self):
+        self.add("theirs", "gemini-cli", email="b@example.invalid", access_token="ya29.b",
+                 refresh_token="1//theirs", expires_at="2020-01-01T00:00:00.000Z")
+        with unittest.mock.patch.dict(os.environ, {}, clear=True), \
+                unittest.mock.patch.object(GoogleProvider, "refresh",
+                                           return_value=(True, {"access_token": "renewed"}, "OK")) as sent:
+            self.cycle()
+        sent.assert_called_once_with("1//theirs", "host-id", "host-secret")
+        self.assertEqual(self.row("theirs")["refresh_token"], "1//theirs")
+        self.assertEqual(self.row("theirs")["access_token"], "renewed")
 
     def test_the_same_account_still_renews_with_its_login(self):
         self.add("mine", "gemini-cli", email=HOST_EMAIL, access_token="ya29.a",

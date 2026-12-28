@@ -244,7 +244,8 @@ class OmniSyncEngine:
                 # 1. Google / Antigravity OAuth
                 if provider in ("antigravity", "gemini-cli"):
                     # A login on the host counts for its own account only.
-                    local = self.google_provider.read_local_credential(provider)
+                    found = self.google_provider.read_local_credential(provider)
+                    local = found
                     if local and not same_account(c, c.get("email"), local):
                         nota = "The login found on this host is not this account's: not applied"
                         log_msg("INFO", f"[{provider} · {name}] {nota}")
@@ -325,17 +326,22 @@ class OmniSyncEngine:
                                          or os.environ.get("GOOGLE_CLIENT_ID", ""))
                             client_secret = (os.environ.get(f"{env_prefix}_CLIENT_SECRET")
                                              or os.environ.get("GOOGLE_CLIENT_SECRET", ""))
-                            # The login's own token goes with its own client.
-                            if local and ref_tok == local.get("refresh_token"):
-                                client_id = local.get("client_id") or client_id
-                                client_secret = local.get("client_secret") or client_secret
+                            # A provider's app can serve several accounts, each with its own token.
+                            if found:
+                                host_id = found.get("client_id") or found.get("clientId")
+                                host_secret = found.get("client_secret") or found.get("clientSecret")
+                                own_token = local and ref_tok == local.get("refresh_token")
+                                compatible = ((not client_id or client_id == host_id)
+                                              and (not client_secret or client_secret == host_secret))
+                                if host_id and host_secret and (own_token or compatible):
+                                    client_id, client_secret = host_id, host_secret
                             if not client_id or not client_secret:
                                 data_dir = os.environ.get("DATA_DIR", "/app/data")
                                 candidate_files = [
                                     os.path.join(data_dir, "shared.js"),
                                     "/app/data/shared.js",
                                     "/app/open-sse/providers/shared.js",
-                                    "/app/open-sse/providers/registry/antigravity.js",
+                                    f"/app/open-sse/providers/registry/{provider}.js",
                                 ]
                                 for fpath in candidate_files:
                                     if os.path.exists(fpath):
@@ -352,6 +358,7 @@ class OmniSyncEngine:
                                             if client_id and client_secret:
                                                 break
                                         except Exception:
+                                            # Se este arquivo falhar, tenta o próximo.
                                             pass
 
                             ok, resp, err = self.google_provider.refresh(ref_tok, client_id, client_secret)

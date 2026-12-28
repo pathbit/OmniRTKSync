@@ -114,7 +114,7 @@ class HostHomeInformadoQueNaoExiste(unittest.TestCase):
     def test_the_process_home_is_not_used_instead(self):
         for descricao, motor in (
             ("argumento", lambda: HostDiscoveryEngine(host_home=self.ausente)),
-            ("ambiente", lambda: HostDiscoveryEngine()),
+            ("ambiente", HostDiscoveryEngine),
         ):
             with self.subTest(origem=descricao):
                 descoberta = motor()
