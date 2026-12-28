@@ -1,15 +1,15 @@
-"""O sincronizador só toca um banco que reconhece como o do OmniRoute.
+"""The synchronizer only touches a database it recognizes as OmniRoute's.
 
-`storage.sqlite` e `provider_connections` não são nomes exclusivos deste
-gateway. O gomniroute (reescrita em Go) usa os dois com outras colunas e outros
-tipos: `id INTEGER`, `label`, `expires_at INTEGER` em segundos. Medido ao vivo,
-um `--once` contra ele saía com código 0 e regravava `expires_at` e
-`updated_at` -- colunas numéricas -- com texto ISO, e o `--status` terminava em
-traceback. Já a reescrita em Rust não tem SQLite nenhum: guarda o estado em
-arquivos JSON, e o sincronizador ficava "aguardando o banco" para sempre.
+`storage.sqlite` and `provider_connections` are not names exclusive to this
+gateway. gomniroute (a rewrite in Go) uses both with other columns and other
+types: `id INTEGER`, `label`, `expires_at INTEGER` in seconds. Measured live, a
+`--once` against it exited with code 0 and rewrote `expires_at` and `updated_at`
+-- numeric columns -- with ISO text, and `--status` ended in a traceback. The
+rewrite in Rust, on the other hand, has no SQLite at all: it keeps its state in
+JSON files, and the synchronizer stayed "waiting for the database" forever.
 
-`banco_utilizavel` responde antes de qualquer leitura ou escrita, e nunca cria
-nem modifica nada.
+`db_is_usable` answers before any read or write, and never creates or modifies
+anything.
 """
 
 from contextlib import redirect_stderr, redirect_stdout
@@ -35,8 +35,8 @@ from omni_rtksync.gateway import (
     update_connection_health,
 )
 
-# Tabela do gomniroute v1.1.1, copiada do banco que o próprio gateway criou no
-# teste ao vivo (colunas e tipos medidos; os comentários do original saíram).
+# Table of gomniroute v1.1.1, copied from the database the gateway itself created
+# in the live test (measured columns and types; the original comments were left out).
 GOMNIROUTE_SCHEMA = """
 CREATE TABLE provider_connections (
   id                    INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -76,7 +76,7 @@ ENVIRONMENT = {"CREDENTIAL_CHECK_ENABLED": "0", "DATA_DIR": "", "DASHBOARD_RECOV
 
 
 def dump(path):
-    """Conteúdo lógico do banco, com o tipo de cada valor: INTEGER 1 não é TEXT '1'."""
+    """Logical content of the database, with the type of each value: INTEGER 1 is not TEXT '1'."""
     conn = sqlite3.connect(path)
     try:
         lines = list(conn.iterdump())
@@ -94,7 +94,7 @@ def fingerprint(path):
 
 
 def run_cli(*args_list, env=None):
-    """Roda o CLI e devolve (código de saída, stdout, stderr)."""
+    """Runs the CLI and returns (exit code, stdout, stderr)."""
     output, error = io.StringIO(), io.StringIO()
     code = 0
     with patch.dict(os.environ, {**ENVIRONMENT, **(env or {})}), patch(
@@ -108,7 +108,7 @@ def run_cli(*args_list, env=None):
 
 
 class ForeignProjectDatabaseIsRefused(unittest.TestCase):
-    """O schema do gomniroute: mesmo arquivo, mesma tabela, outros tipos."""
+    """The gomniroute schema: same file, same table, other types."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -159,7 +159,7 @@ class ForeignProjectDatabaseIsRefused(unittest.TestCase):
         self.assert_database_intact()
 
     def test_status_exits_non_zero_without_a_traceback(self):
-        # Antes: TypeError: unsupported format string passed to NoneType.__format__
+        # Before: TypeError: unsupported format string passed to NoneType.__format__
         code, output, error = run_cli("--db-path", self.db, "--status")
         self.assertEqual(code, 1)
         self.assertIn("não tem o schema do OmniRoute", error)
@@ -198,7 +198,7 @@ class MissingDatabase(unittest.TestCase):
         self.db = os.path.join(self.tmp.name, "storage.sqlite")
 
     def test_json_state_beside_the_missing_file_means_an_unsupported_gateway(self):
-        # Layout do omniroute-rust: o estado são arquivos JSON na pasta de dados.
+        # omniroute-rust layout: the state is JSON files in the data folder.
         for name in ("provider-connections.json", "dashboard-auth.json"):
             with open(os.path.join(self.tmp.name, name), "w", encoding="utf-8") as file_path:
                 file_path.write("[]")
@@ -251,8 +251,8 @@ class MissingDatabase(unittest.TestCase):
                 self.assertFalse(os.path.exists(self.db))
 
     def test_opening_never_creates_the_file_even_if_it_vanishes_after_the_check(self):
-        # A conferência de existência e a abertura não são atômicas. Sem o modo
-        # `rw` na URI, o sqlite3.connect criava um storage.sqlite vazio aqui.
+        # The existence check and the opening are not atomic. Without the `rw` mode in
+        # the URI, sqlite3.connect created an empty storage.sqlite here.
         with patch.object(gateway.os.path, "exists", return_value=True):
             with self.assertRaises(sqlite3.OperationalError):
                 get_db_connection(self.db)
@@ -286,7 +286,7 @@ class OmniRouteDatabase(unittest.TestCase):
         self.assertEqual(db_is_usable(self.db), (True, ""))
 
     def test_the_required_columns_are_enough_for_every_statement_of_the_module(self):
-        """A lista vem do SQL do módulo: com ela, nenhuma instrução falha por coluna ausente."""
+        """The list comes from the SQL of the module: with it, no statement fails for a missing column."""
         self.create(REQUIRED_COLUMNS)
         self.assertEqual(len(get_all_connections(self.db)), 1)
         self.assertTrue(normalize_expiry_format(self.db, "c1", 1789226422362))
@@ -329,7 +329,7 @@ class OmniRouteDatabase(unittest.TestCase):
 
     def test_an_unreadable_file_says_who_runs_and_who_owns(self):
         self.create(REQUIRED_COLUMNS)
-        # `os.access` simulado: a suíte pode rodar como root, que lê qualquer modo.
+        # `os.access` simulated: the suite may run as root, which reads any mode.
         with patch.object(gateway.os, "access", return_value=False):
             usable, reason = db_is_usable(self.db)
         self.assertFalse(usable)

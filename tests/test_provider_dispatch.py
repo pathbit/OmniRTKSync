@@ -1,16 +1,16 @@
-"""Regressões do despacho de providers, da persistência e da contagem de renovações.
+"""Regressions of the provider dispatch, of persistence and of the refresh count.
 
-Cada teste aqui nasceu de um apontamento da revisão automática do PR:
+Each test here was born from a comment of the automated PR review:
 
-- uma conexão local carrega chave de fachada, então o handler genérico de chave
-  a engolia antes do handler local e o catálogo nunca era descoberto;
-- o resultado da sondagem era devolvido pelo provider e **descartado** pelo
-  motor: o painel recarregava a linha antiga e uma chave recusada continuava
-  verde na tela;
-- carimbar o horário de uma verificação virava "credencial renovada";
-- um catálogo vazio era relatado como instância fora do ar;
-- 5xx do provedor virava "credencial válida";
-- um `baseUrl` próprio (Azure, proxy) perdia para o casamento por substring.
+- a local connection carries a placeholder key, so the generic key handler
+  swallowed it before the local handler and the catalog was never discovered;
+- the probe result was returned by the provider and **discarded** by the engine:
+  the dashboard reloaded the old row and a refused key stayed green on the
+  screen;
+- stamping the time of a check turned into "credential refreshed";
+- an empty catalog was reported as an instance that is down;
+- a 5xx from the provider turned into "valid credential";
+- a custom `baseUrl` (Azure, proxy) lost to the substring match.
 """
 
 import os
@@ -121,14 +121,14 @@ class TestDeclaredAddressBeatsName(unittest.TestCase):
 
 
 class TestProbeResultIsSaved(unittest.TestCase):
-    """O motor descartava o retorno do provider; esta é a prova de que agora grava."""
+    """The engine discarded what the provider returned; this is the proof that it now writes it."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.db = os.path.join(self.tmp.name, "storage.sqlite")
         con = sqlite3.connect(self.db)
-        # Recorte do schema real do OmniRoute, com as colunas que importam aqui.
+        # Slice of the real OmniRoute schema, with the columns that matter here.
         con.execute(
             "CREATE TABLE provider_connections ("
             "id TEXT PRIMARY KEY, provider TEXT, name TEXT, access_token TEXT, "
@@ -159,8 +159,8 @@ class TestProbeResultIsSaved(unittest.TestCase):
 
     def test_the_check_timestamp_feeds_the_last_renewal_column(self):
         self.assertIsNone(self.stored_row()["lastTested"])
-        # O carimbo acompanha um veredito que MUDOU a linha. Repetir o estado
-        # que já está gravado não regrava nada (tests/test_does_not_undo_gateway_writes.py).
+        # The timestamp follows a verdict that CHANGED the row. Repeating the state that
+        # is already stored rewrites nothing (tests/test_does_not_undo_gateway_writes.py).
         update_connection_health(self.db, "c1", test_status="invalid")
         self.assertIsNotNone(self.stored_row()["lastTested"])
 
@@ -180,7 +180,7 @@ class TestProbeResultIsSaved(unittest.TestCase):
 
 
 class TestRawRowDoesNotLeak(unittest.TestCase):
-    """`raw` devolvia a linha inteira do banco, com os três segredos juntos."""
+    """`raw` returned the whole database row, with the three secrets together."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -219,13 +219,13 @@ if __name__ == "__main__":
 
 
 class TestPerAccountEgress(unittest.TestCase):
-    """Qual endereco de saida cada conta usa — leitura, nunca escrita.
+    """Which egress address each account uses — read, never written.
 
-    Compartilhar um unico endereco de saida entre varias contas do mesmo
-    fornecedor e o estado que mais preocupa o operador, e nada no painel
-    mostrava isso. O OmniRoute ja modela tudo: os interruptores ficam em
-    `provider_connections` (`proxy_enabled`, `per_key_proxy_enabled`) e o
-    vinculo em `proxy_assignments` com `scope='account'`.
+    Sharing a single egress address among several accounts of the same provider is
+    the state that worries the operator most, and nothing on the dashboard showed it.
+    OmniRoute already models everything: the switches live in `provider_connections`
+    (`proxy_enabled`, `per_key_proxy_enabled`) and the link in `proxy_assignments`
+    with `scope='account'`.
     """
 
     def setUp(self):
@@ -285,7 +285,7 @@ class TestPerAccountEgress(unittest.TestCase):
         )
         con.commit()
         con.close()
-        # Escopo de provedor nao e vinculo de conta: acc-2 continua compartilhada.
+        # Provider scope is not an account link: acc-2 is still shared.
         self.assertIsNone(self.by_id()["acc-2"]["egressProxy"])
 
     def test_reading_the_binding_writes_nothing(self):
@@ -310,11 +310,11 @@ class TestPerAccountEgress(unittest.TestCase):
 
 
 class TestHostedOllamaIsNotLocal(unittest.TestCase):
-    """O marcador "ollama" também casa com a conta hospedada.
+    """The "ollama" marker also matches the hosted account.
 
-    Tratar `https://ollama.com/v1` como local mandaria o sincronizador sondar um
-    catálogo que não existe ali, e tiraria a conexão do caminho de validação de
-    chave — que é justamente onde ela precisa estar.
+    Treating `https://ollama.com/v1` as local would send the synchronizer to probe a
+    catalog that does not exist there, and would take the connection off the key
+    validation path — which is exactly where it needs to be.
     """
 
     HOSTED = {

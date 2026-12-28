@@ -1,4 +1,4 @@
-"""Testes unitários de manipulação do banco SQLite do OmniRoute."""
+"""Unit tests for handling the OmniRoute SQLite database."""
 
 import json
 import os
@@ -86,7 +86,7 @@ class TestOmniDatabase(unittest.TestCase):
         )
 
     def test_update_connection_writes_iso_expiry(self):
-        """expires_at deve sair em ISO-8601 UTC, o formato que o OmniRoute lê com new Date()."""
+        """expires_at must come out in ISO-8601 UTC, the format OmniRoute reads with new Date()."""
         expires_at_ms = 1789999999000
         update_connection(
             self.db_path,
@@ -103,7 +103,7 @@ class TestOmniDatabase(unittest.TestCase):
         conn.close()
         stored_expiry, stored_status = row
 
-        # Precisa ser texto ISO parseável, e não um epoch numérico em texto.
+        # Has to be parseable ISO text, not a numeric epoch stored as text.
         self.assertFalse(
             stored_expiry.isdigit(),
             "epoch numerico em texto vira Invalid Date no OmniRoute e desliga a renovacao preventiva",
@@ -111,14 +111,14 @@ class TestOmniDatabase(unittest.TestCase):
         parsed = datetime.fromisoformat(stored_expiry.replace("Z", "+00:00"))
         self.assertEqual(parsed.tzinfo, timezone.utc)
 
-        # E o instante tem que sobreviver ao round-trip sem perda.
+        # And the instant has to survive the round-trip without loss.
         self.assertEqual(int(parsed.timestamp() * 1000), expires_at_ms)
 
-        # 'active' e o unico test_status que o OmniRoute trata como saudavel.
+        # 'active' is the only test_status that OmniRoute treats as healthy.
         self.assertEqual(stored_status, "active")
 
     def test_update_connection_json_schema_variant(self):
-        """No schema JSON (9Router), expiresAt continua numerico e testStatus vira 'active'."""
+        """In the JSON schema (9Router), expiresAt stays numeric and testStatus becomes 'active'."""
         json_db = os.path.join(self.temp_dir.name, "data.sqlite")
         conn = sqlite3.connect(json_db)
         conn.execute(
@@ -147,7 +147,7 @@ class TestOmniDatabase(unittest.TestCase):
         conn.close()
         stored = json.loads(raw)
 
-        # O 9Router guarda expiresAt dentro de um blob JSON, entao o numero sobrevive.
+        # 9Router keeps expiresAt inside a JSON blob, so the number survives.
         self.assertEqual(stored["expiresAt"], 1789999999000)
         self.assertEqual(stored["testStatus"], "active")
         self.assertEqual(stored["accessToken"], "new-tok")
@@ -158,12 +158,12 @@ if __name__ == "__main__":
 
 
 class TestExpiryFormatHealing(unittest.TestCase):
-    """A cura de formato nao pode depender de a renovacao OAuth dar certo.
+    """Fixing the format must not depend on the OAuth renewal succeeding.
 
-    Um epoch numerico gravado como texto e Invalid Date para o OmniRoute, que
-    entao conclui que a conexao nao tem validade conhecida e desliga a propria
-    renovacao preventiva. Se o refresh token estiver revogado, a renovacao falha
-    e, antes desta correcao, o formato quebrado permanecia para sempre.
+    A numeric epoch stored as text is an Invalid Date to OmniRoute, which then
+    concludes the connection has no known expiry and disables its own preventive
+    renewal. If the refresh token is revoked, the renewal fails and, before this fix,
+    the broken format stayed forever.
     """
 
     def setUp(self):
@@ -202,7 +202,7 @@ class TestExpiryFormatHealing(unittest.TestCase):
         expiry = self.stored()[0]
         self.assertFalse(expiry.isdigit())
         self.assertTrue(expiry.endswith("Z"))
-        # Tem de ser relegivel como a mesma instante.
+        # It has to read back as the same instant.
         parsed = datetime.fromisoformat(expiry.replace("Z", "+00:00"))
         self.assertEqual(int(parsed.timestamp() * 1000), self.epoch_ms)
 

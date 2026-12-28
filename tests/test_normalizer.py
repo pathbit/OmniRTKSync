@@ -1,4 +1,4 @@
-"""Testes unitários de normalização de datas para OmniRoute."""
+"""Unit tests of date normalization for OmniRoute."""
 
 import unittest
 from omni_rtksync.normalizer import parse_expiry_to_ms
@@ -29,7 +29,7 @@ class TestNormalizer(unittest.TestCase):
 
 
 class TestANumberThatIsNotAnInstant(unittest.TestCase):
-    """Infinito, NaN ou um inteiro grande demais para um float não levantam: não são um instante."""
+    """Infinity, NaN or an integer too large for a float do not raise: they are not an instant."""
 
     def test_the_parser_answers_none(self):
         from omni_rtksync.models import to_epoch_ms
@@ -41,7 +41,7 @@ class TestANumberThatIsNotAnInstant(unittest.TestCase):
 
 
 class TestABooleanIsNotAnInstant(unittest.TestCase):
-    """True é um int em Python: lido como o segundo 1 de 1970, a credencial contava como vencida e a trava como expirada."""
+    """True is an int in Python: read as second 1 of 1970, the credential counted as expired and so did the lock."""
 
     def test_the_parser_answers_none(self):
         from omni_rtksync.models import to_epoch_ms

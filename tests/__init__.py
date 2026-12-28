@@ -1,7 +1,7 @@
-"""Suíte de testes unitários do OmniRTKSync."""
+"""Unit test suite for OmniRTKSync."""
 
-# Rodando como pacote (`python -m unittest tests.test_x`, pytest), é por aqui que
-# a suíte passa primeiro: o módulo abaixo aponta HOME e HOST_HOME para uma pasta
-# temporária antes de qualquer teste. Com `unittest discover -s tests` este
-# arquivo não é importado, e o mesmo módulo entra como um teste qualquer.
+# Running as a package (`python -m unittest tests.test_x`, pytest), this is what
+# the suite goes through first: the module below points HOME and HOST_HOME to a
+# temporary folder before any test. With `unittest discover -s tests` this file
+# is not imported, and the same module comes in as just another test.
 from . import test_isolated_home  # noqa: F401

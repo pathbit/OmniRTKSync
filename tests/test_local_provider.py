@@ -148,8 +148,8 @@ class TestCheckAndRefresh(unittest.TestCase):
     def test_reachable_instance_records_its_models(self):
         with unittest.mock.patch.object(LocalProvider, "discover_models", return_value=(["llama3.2:3b"], "")):
             renewed, data, messages = self.provider.check_and_refresh(self.conn)
-        # Sondagem local nao conta como renovacao de credencial; o que prova que
-        # funcionou e o dicionario devolvido para gravacao.
+        # A local probe does not count as a credential refresh; what proves that it
+        # worked is the dictionary returned to be written.
         self.assertFalse(renewed)
         self.assertIsNotNone(data)
         self.assertEqual(data["discoveredModels"], ["llama3.2:3b"])

@@ -1,4 +1,4 @@
-"""A renovação OAuth não segue redirecionamento e não confia no formato da resposta."""
+"""The OAuth refresh does not follow redirects and does not trust the shape of the response."""
 
 import json
 import os
@@ -15,7 +15,7 @@ from tests.test_does_not_undo_gateway_writes import Database
 
 
 class Endpoint:
-    """Endpoint de token em loopback: `/token` responde o que o teste mandar, `/outro` um token."""
+    """Token endpoint on loopback: `/token` answers what the test says, `/other` a token."""
 
     def __init__(self, test_case, status=200, body=None):
         requests_seen = self.requests_seen = []

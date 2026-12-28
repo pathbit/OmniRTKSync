@@ -1,4 +1,4 @@
-"""Testes unitários para motor de descoberta e múltiplos provedores do OmniRTKSync."""
+"""Unit tests for the OmniRTKSync discovery engine and its multiple providers."""
 
 import json
 import os
@@ -82,8 +82,8 @@ class TestOmniDiscovery(unittest.TestCase):
         self.assertTrue(ap.can_handle(conn_api))
         mod, data, notes = ap.check_and_refresh(conn_api)
         self.assertTrue(mod)
-        # A diferença é notada, mas a chave do host não entra no que volta: ela
-        # nunca é gravada, e o que volta daqui é o que a sonda testa
+        # The difference is noted, but the host key does not go into what comes back: it
+        # is never stored, and what comes back from here is what the probe tests
         # (tests/test_encryption_key.py).
         self.assertEqual(data["apiKey"], "old_api")
         self.assertTrue([n for n in notes if "difere da gravada no gateway" in n], notes)

@@ -1,12 +1,12 @@
-"""A chave de cifra: de onde vem, e o que o log tem direito de afirmar.
+"""The encryption key: where it comes from, and what the log may claim.
 
-Medido contra o OmniRoute 3.8.56: quando `STORAGE_ENCRYPTION_KEY` chega vazia
-ao gateway, ele gera uma e a grava em `<pasta do banco>/server.env`. O
-sincronizador só olhava o ambiente, ficava sem chave, não decifrava nenhum
-`enc:v1:` e mesmo assim registrava "Credenciais OAuth atualizadas no
-storage.sqlite" e "N renovadas", com código de saída 0 e o banco intacto.
+Measured against OmniRoute 3.8.56: when `STORAGE_ENCRYPTION_KEY` reaches the
+gateway empty, it generates one and writes it to `<database folder>/server.env`.
+The synchronizer only looked at the environment, was left without a key,
+decrypted no `enc:v1:` and still logged "OAuth credentials updated in
+storage.sqlite" and "N refreshed", with exit code 0 and the database untouched.
 
-Só segredos falsos aqui, e nenhum arquivo fora das pastas temporárias.
+Only fake secrets here, and no file outside the temporary folders.
 """
 
 from contextlib import redirect_stderr, redirect_stdout
@@ -40,7 +40,7 @@ from omni_rtksync.gateway import (
 WITH_AES = _aes() is not None
 GATEWAY_KEY = "fake-gateway-key-0000000000000000000000000000000000000000000000"
 OTHER_KEY = "fake-wrong-key-11111111111111111111111111111111111111111111111"
-# Formato enc:v1 válido que chave nenhuma decifra (a etiqueta não confere).
+# A valid enc:v1 format that no key decrypts (the tag does not match).
 UNREADABLE = "enc:v1:00112233445566778899aabbccddeeff:00:00112233445566778899aabbccddeeff"
 
 SCHEMA = (
@@ -52,7 +52,7 @@ SCHEMA = (
 
 
 class TempFolder(unittest.TestCase):
-    """Uma pasta de dados do gateway e um HOME de host, ambos temporários."""
+    """A gateway data folder and a host HOME, both temporary."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
@@ -144,8 +144,8 @@ class KeySource(TempFolder):
                 self.assertEqual(encryption_key(self.db)[0], GATEWAY_KEY)
 
     def test_the_forms_a_hand_edited_file_takes_are_read(self):
-        # BOM, `export` e comentário na linha: o leitor do gateway aceita o BOM e o
-        # comentário; `export` é a forma dos leitores dotenv e do shell.
+        # BOM, `export` and a comment on the line: the gateway reader accepts the BOM and
+        # the comment; `export` is the form of the dotenv readers and of the shell.
         for name, text in (
             ("BOM", f"\ufeffSTORAGE_ENCRYPTION_KEY={GATEWAY_KEY}\n"),
             ("export", f"export STORAGE_ENCRYPTION_KEY={GATEWAY_KEY}\n"),
@@ -176,7 +176,7 @@ class KeySource(TempFolder):
         self.assertEqual(encryption_key(self.db)[0], "ab#cd")
 
     def test_the_key_file_of_heterion_router_is_read_too(self):
-        """Medido no heterion-router 0.1.0: a chave gerada fica em `<pasta do banco>/.env`."""
+        """Measured on heterion-router 0.1.0: the generated key lives in `<database folder>/.env`."""
         with open(os.path.join(self.data, ".env"), "w", encoding="utf-8") as file_path:
             file_path.write(f"STORAGE_ENCRYPTION_KEY={GATEWAY_KEY}\n")
         value, origin = encryption_key(self.db)
@@ -204,8 +204,8 @@ class KeySource(TempFolder):
         self.assertEqual(encryption_key(self.db), ("", "nenhuma"))
 
     def test_an_unreadable_server_env_is_said_so(self):
-        # Uma pasta com esse nome falha na abertura como um arquivo 0600 de
-        # outro dono falharia, e vale também quando a suíte roda como root.
+        # A folder with this name fails to open the way a 0600 file owned by someone
+        # else would, and it also holds when the suite runs as root.
         os.mkdir(os.path.join(self.data, "server.env"))
         value, origin = encryption_key(self.db)
         self.assertEqual(value, "")
@@ -255,7 +255,7 @@ class KeySource(TempFolder):
 
 @unittest.skipUnless(WITH_AES, "pycryptodome nao instalada")
 class AnnouncesOnlyWhatItSaved(TempFolder):
-    """`update_connection` devolve False quando não grava; o log tem de acreditar."""
+    """`update_connection` returns False when it does not write; the log has to believe it."""
 
     def setUp(self):
         super().setUp()
@@ -318,18 +318,19 @@ class AnnouncesOnlyWhatItSaved(TempFolder):
 
 @unittest.skipUnless(WITH_AES, "pycryptodome nao instalada")
 class PlaintextRowDoesNotProveTheKey(TempFolder):
-    """Tokens em claro não dizem se a chave em uso é a do gateway: o resto da tabela diz.
+    """Plaintext tokens do not say whether the key in use is the gateway's: the rest of the table does.
 
-    Medido antes do conserto: com a chave errada no ambiente, uma conta ainda em
-    claro era regravada com `enc:v1:` de uma chave que o gateway não tem; sem
-    chave nenhuma, o token novo ia em claro para um banco que o gateway cifra.
+    Measured before the fix: with the wrong key in the environment, an account still
+    in plaintext was rewritten with `enc:v1:` using a key the gateway does not have;
+    with no key at all, the new token went in plaintext into a database the gateway
+    encrypts.
     """
 
     def setUp(self):
         super().setUp()
-        # O gateway cifra: esta conexão foi gravada por ele, com a chave dele.
+        # The gateway encrypts: it wrote this connection, with its own key.
         self.insert_row("k1", "openai", api_key=encrypt("sk-fake-do-gateway", secret=GATEWAY_KEY))
-        # Uma conta OAuth antiga, ainda em claro.
+        # An old OAuth account, still in plaintext.
         self.insert_row("c1", "codex", access_token="fake-access-em-claro", email="owner@example.invalid",
                     refresh_token="fake-refresh-em-claro", expires_at="2020-01-01T00:00:00.000Z")
 
@@ -403,12 +404,11 @@ class HostApiKeyIsNotReportedAsSaved(TempFolder):
         self.assertTrue([t for p, t in text_columns if p == "WARNING" and "não foi gravada" in t])
 
     def test_the_probe_tests_the_stored_key_and_never_sends_the_host_key(self):
-        """A chave do host não é gravada: a sonda tem de testar a que o gateway usa.
+        """The host key is not written: the probe has to test the one the gateway uses.
 
-        Medido antes do conserto: com uma chave diferente no host, a sonda saía
-        com a chave do HOST para o `baseUrl` da conexão (um proxy de terceiro) e
-        o veredito dela (`invalid`) era gravado na linha do gateway, cuja chave
-        ninguém tinha testado.
+        Measured before the fix: with a different key on the host, the probe went out
+        with the HOST key to the connection's `baseUrl` (a third-party proxy) and its
+        verdict (`invalid`) was written to the gateway row, whose key nobody had tested.
         """
         self.insert_row(
             "k1", "claude", api_key="sk-fake-gravada-no-gateway", test_status="active",
@@ -421,7 +421,7 @@ class HostApiKeyIsNotReportedAsSaved(TempFolder):
 
         def opener(req, timeout=None):
             was_sent.append((req.full_url, " ".join(value for _, value in req.header_items())))
-            # O provedor recusa a chave do host e aceita a do gateway.
+            # The provider refuses the host key and accepts the gateway's.
             code = 401 if "sk-fake-do-host" in was_sent[-1][1] else 400
             raise urllib.error.HTTPError(req.full_url, code, "resposta falsa", {}, io.BytesIO(b"{}"))
 
@@ -438,10 +438,10 @@ class HostApiKeyIsNotReportedAsSaved(TempFolder):
 
 
 class CiphertextNeverLeaves(TempFolder):
-    """Valor que ainda começa com `enc:v1:` não é a credencial e não sai daqui."""
+    """A value that still starts with `enc:v1:` is not the credential and does not leave here."""
 
     def forbid_network(self):
-        # OpenerDirector.open: o urlopen e a renovação passam os dois por ele.
+        # OpenerDirector.open: urlopen and the refresh both go through it.
         network = patch.object(
             gateway.urllib.request.OpenerDirector, "open",
             side_effect=AssertionError("valor cifrado foi enviado a um terceiro"),
@@ -460,7 +460,7 @@ class CiphertextNeverLeaves(TempFolder):
         self.assertTrue([n for n in notes if "nada foi enviado ao provedor" in n], notes)
 
     def test_a_readable_refresh_token_is_still_sent(self):
-        """A guarda não pode calar a renovação de quem está legível."""
+        """The guard must not silence the refresh of what is readable."""
         was_sent = []
 
         def opener(req, timeout=None):
@@ -516,7 +516,7 @@ class CiphertextNeverLeaves(TempFolder):
 
 @unittest.skipUnless(WITH_AES, "pycryptodome nao instalada")
 class CachedDerivation(unittest.TestCase):
-    """O scrypt custa de propósito; uma derivação por (chave, sal) basta."""
+    """scrypt is expensive on purpose; one derivation per (key, salt) is enough."""
 
     def test_fifty_values_cost_one_derivation(self):
         gateway._derive_key.cache_clear()

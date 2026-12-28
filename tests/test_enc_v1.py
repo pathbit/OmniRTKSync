@@ -1,8 +1,8 @@
-"""enc:v1 — interop de cifra com o armazenamento do OmniRoute.
+"""enc:v1 — encryption interop with OmniRoute storage.
 
-O vetor INTEROP foi gerado com o scryptSync + AES-256-GCM do Node.js (os
-mesmos parâmetros do bundle do OmniRoute) contra a chave de teste — a prova
-de que o Python lê exatamente o que o gateway escreve.
+The INTEROP vector was generated with Node.js scryptSync + AES-256-GCM (the same
+parameters as the OmniRoute bundle) against the test key — proof that Python
+reads exactly what the gateway writes.
 """
 
 from __future__ import annotations
@@ -20,9 +20,10 @@ KEY = "teste-chave-de-campo-32bytes"
 INTEROP_NODE = "enc:v1:b321265c13c4321569e5def33f2e5e46:0101a8fc1b2ae325092ffed20fdfcd0920abb6e9:573d1423166eee97e8eab80aa4851b5a"
 SECRET = "sk-teste-segredo-123"
 
-# A pycryptodome e dependencia declarada do pacote; ela so falta num ambiente
-# que roda o codigo-fonte sem instalar nada. Ai o modulo degrada (devolve o
-# valor cifrado intacto) e estes testes se declaram pulados, em vez de falhar.
+# pycryptodome is a declared dependency of the package; it is only missing in an
+# environment that runs the source without installing anything. Then the module
+# degrades (returns the encrypted value untouched) and these tests declare
+# themselves skipped instead of failing.
 WITH_AES = _aes() is not None
 
 
@@ -64,7 +65,7 @@ class EncV1InteropTest(unittest.TestCase):
 
 
 class WithoutCryptoLibraryTest(unittest.TestCase):
-    """Sem a pycryptodome o modulo degrada para o comportamento anterior."""
+    """Without pycryptodome the module falls back to the previous behavior."""
 
     def setUp(self) -> None:
         os.environ["STORAGE_ENCRYPTION_KEY"] = KEY
@@ -84,7 +85,7 @@ class WithoutCryptoLibraryTest(unittest.TestCase):
 
 @unittest.skipUnless(WITH_AES, "pycryptodome nao instalada")
 class GatewayDatabaseIntegrationTest(unittest.TestCase):
-    """Leitura decifra e escrita re-cifra, contra um SQLite real."""
+    """Reading decrypts and writing re-encrypts, against a real SQLite."""
 
     def setUp(self) -> None:
         self.dir = tempfile.TemporaryDirectory()

@@ -1,18 +1,18 @@
-"""Normalização de datas e auto-cura no banco do gateway."""
+"""Date normalization and auto-healing in the gateway database."""
 
 from datetime import datetime, timezone
 from typing import Any, Optional
 
 
-# O maior prazo aceito ao pé da letra: um ano. Access token dura horas ou dias.
+# The longest deadline taken at face value: one year. Access tokens last hours or days.
 _MAX_TTL_SECONDS = 366 * 24 * 60 * 60
 
 
 def ttl_seconds(value: Any, default: int) -> int:
-    """O `expires_in` que o provedor mandou, número ou texto numérico; sem valor que sirva, o `padrao`.
+    """The `expires_in` the provider sent (number or numeric text), or `default` if unusable.
 
-    Um valor ruim não pode custar os tokens que vieram junto: há provedor que
-    troca o refresh token a cada renovação, e o anterior deixa de valer.
+    A bad value must not cost the tokens that came with it: some providers change
+    the refresh token on every refresh, and the previous one stops working.
     """
     if isinstance(value, bool):
         return default
@@ -24,9 +24,9 @@ def ttl_seconds(value: Any, default: int) -> int:
 
 
 def parse_expiry_to_ms(val: Any) -> Optional[int]:
-    """Converte valores variados (string ISO, string numérica, int) em epoch milissegundos."""
+    """Converts assorted values (ISO string, numeric string, int) into epoch milliseconds."""
     if val is None or isinstance(val, bool):
-        # True é um int em Python, e não é o segundo 1 de 1970.
+        # True is an int in Python, and it is not second 1 of 1970.
         return None
     if isinstance(val, (int, float)):
         try:
@@ -35,7 +35,7 @@ def parse_expiry_to_ms(val: Any) -> Optional[int]:
                 return None
             return int(v * 1000) if v < 1e11 else int(v)
         except (OverflowError, ValueError):
-            # Inteiro grande demais para um float, infinito ou NaN: não é um instante.
+            # An integer too large for a float, infinity or NaN: not an instant.
             return None
 
     if isinstance(val, str):
@@ -54,11 +54,11 @@ def parse_expiry_to_ms(val: Any) -> Optional[int]:
         except Exception:
             pass
         else:
-            # Carimbo SEM fuso e lido como UTC, que e como os gateways gravam --
-            # o mesmo criterio de `models.parse_instant`. Deixar o Python assumir
-            # o fuso da maquina fazia este modulo e o models discordarem em horas
-            # sobre o MESMO campo: um apagava a trava de rate limit por
-            # considera-la vencida enquanto o outro ainda a desenhava na tela.
+            # A timestamp with NO time zone is read as UTC, which is how the gateways write
+            # it -- the same rule as `models.parse_instant`. Letting Python assume the
+            # machine's time zone made this module and models disagree by hours about the
+            # SAME field: one erased the rate-limit lock because it considered it expired
+            # while the other still drew it on the screen.
             if dt.tzinfo is None:
                 dt = dt.replace(tzinfo=timezone.utc)
             return int(dt.timestamp() * 1000)

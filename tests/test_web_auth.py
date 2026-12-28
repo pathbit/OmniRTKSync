@@ -1,4 +1,4 @@
-"""Testes de autenticação HTTP Basic Auth e rotas protegidas no OmniRTKSync."""
+"""Tests of HTTP Basic Auth authentication and protected routes in OmniRTKSync."""
 
 import base64
 import json

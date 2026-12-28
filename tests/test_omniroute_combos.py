@@ -1,8 +1,8 @@
-"""Os passos de um combo do OmniRoute ficam no JSON da coluna `data`.
+"""The steps of an OmniRoute combo are in the JSON of the `data` column.
 
-Medido contra o OmniRoute 3.8.56: a tabela `combos` não tem coluna `models`, e
-`--status` mostrava "rtkval-fake-combo (0 modelos)" para um combo de dois
-passos. A linha abaixo é a que o gateway gravou no teste ao vivo.
+Measured against OmniRoute 3.8.56: the `combos` table has no `models` column, and
+`--status` showed "rtkval-fake-combo (0 models)" for a combo with two steps. The
+row below is the one the gateway wrote in the live test.
 """
 
 import contextlib
@@ -18,7 +18,7 @@ from omni_rtksync.cli import print_status
 from omni_rtksync.config import Settings
 from omni_rtksync.gateway import get_all_combos
 
-# src/lib/db/migrations/001_initial_schema.sql, mais as colunas que vieram depois.
+# src/lib/db/migrations/001_initial_schema.sql, plus the columns that came later.
 TABLE_DDL = (
     "CREATE TABLE combos (id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE, data TEXT NOT NULL, "
     "created_at TEXT NOT NULL, updated_at TEXT NOT NULL, sort_order INTEGER, "
@@ -109,7 +109,7 @@ class CombosInDataJson(unittest.TestCase):
 
 
 class LayoutWithModelsColumn(unittest.TestCase):
-    """O formato que o leitor já entendia continua valendo."""
+    """The format the reader already understood still works."""
 
     def test_a_models_column_is_still_read_as_before(self):
         with tempfile.TemporaryDirectory() as folder:

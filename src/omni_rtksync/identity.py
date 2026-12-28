@@ -1,101 +1,104 @@
-"""Identidade deste produto: a ÚNICA fronteira entre os três painéis irmãos.
+"""Identity of this product: the ONLY border between the three sibling dashboards.
 
-9RTKSync, OmniRTKSync e LiteLlmRTKSync são clones em código. O que muda entre
-eles são cores, nome, logo e a quem cada um se conecta — e nada mais. Este
-arquivo é o lugar onde essa diferença mora. Depois dele, nenhum outro módulo
-comum pode escrever uma cor em hexadecimal, o nome do produto ou o nome do
-gateway à mão: quem precisar, importa daqui.
+9RTKSync, OmniRTKSync and LiteLlmRTKSync are clones in code. What changes
+between them is colors, name, logo and whom each one connects to — and nothing
+else. This file is where that difference lives. Past it, no other common module
+may write a hex color, the product name or the gateway name by hand: whoever
+needs one imports it from here.
 
-Regra dura: este módulo NÃO importa nada de dentro do pacote. Ele é importado
-por todos os outros, e um único import interno aqui criaria ciclo.
+Hard rule: this module imports NOTHING from inside the package. It is imported
+by all the others, and a single internal import here would create a cycle.
 
-O contrato é fechado: são estes nomes, nem um a mais. Um nome extra é um
-componente que só um painel sabe desenhar, e a simetria acaba ali. O guarda
-está em tests/test_visual_identity.py.
+The contract is closed: these names and not one more. An extra name is a
+component only one dashboard knows how to draw, and the symmetry ends there.
+The guard is in tests/test_visual_identity.py.
 """
 
 # --------------------------------------------------------------------------
-# Nomes
+# Names
 # --------------------------------------------------------------------------
 
-# Nome comercial, como aparece na aba do navegador e no cabeçalho do painel.
+# Commercial name, as it appears in the browser tab and the dashboard header.
 PRODUCT_NAME = "OmniRTKSync"
 
-# Gateway que este sincronizador atende.
+# Gateway this synchronizer serves.
 GATEWAY_NAME = "OmniRoute"
 
-# Slug minúsculo do gateway. Quem emite a chave virtual é o próprio gateway: a
-# coluna "Provedor" da tabela de chaves não tem outro valor possível.
+# Lowercase slug of the gateway. The gateway itself issues the virtual key: the
+# "Provider" column of the keys table has no other possible value.
 GATEWAY_PROVIDER = "omniroute"
 
-# Prefixo dos contêineres da stack deste produto.
+# Prefix of the containers of this product's stack.
 CONTAINER_PREFIX = "omnirtk-"
 
 # --------------------------------------------------------------------------
-# Portas publicadas no host. O valor efetivo continua vindo do ambiente
-# (config.py); aqui fica só o padrão, para não haver duas fontes de verdade.
+# Ports published on the host. The effective value still comes from the
+# environment (config.py); only the default is here, to avoid two sources of
+# truth.
 # --------------------------------------------------------------------------
 
 DASHBOARD_PORT = 8082
 METRICS_PORT = 9092
 
 # --------------------------------------------------------------------------
-# Marca
+# Brand
 # --------------------------------------------------------------------------
 
-# Ícone do Bootstrap Icons que identifica o produto no cabeçalho.
+# Bootstrap Icons icon that identifies the product in the header.
 PRODUCT_ICON = "bi-signpost-split-fill"
 
-# Desenho do ícone da aba, em markup SVG. Fica aqui inteiro porque o LiteLlm usa
-# dois <path> e os outros dois usam um só: guardar apenas o atributo `d` faria o
-# template do favicon deixar de ser o mesmo texto nos três.
+# Drawing of the tab icon, in SVG markup. It is here whole because LiteLlm uses
+# two <path> and the other two use just one: keeping only the `d` attribute
+# would make the favicon template stop being the same text in all three.
 FAVICON_GLYPH = (
     "<path d='M7 16h2V6h5a1 1 0 0 0 .8-.4l.975-1.3a.5.5 0 0 0 0-.6L14.8 2.4A1 1 0 0 0 14 2H9v-.586a1 1 0"
     " 0 0-2 0V7H2a1 1 0 0 0-.8.4L.225 8.7a.5.5 0 0 0 0 .6l.975 1.3a1 1 0 0 0 .8.4h5z'/>"
 )
 
-# Fundo do quadrado do favicon, já escapado para caber numa data URI. É o token
-# --surface, e não a cor-base: sobre o --bg o glifo branco some.
+# Background of the favicon square, already escaped to fit in a data URI. It is
+# the --surface token, not the base color: on --bg the white glyph disappears.
 FAVICON_COLOR = "%23310a5c"
 
 # --------------------------------------------------------------------------
-# Paleta
+# Palette
 # --------------------------------------------------------------------------
 
-# Tokens de PAPEL: existem nos três painéis, com valores diferentes em cada um.
-# A ordem é a ordem em que o :root os declara — ordem diferente é diff puro.
-# O que NÃO está aqui (--text e os doze --bs-*) é estrutural: mesmo valor nos
-# três, e por isso fica em render.py.
+# ROLE tokens: they exist in all three dashboards, with different values in
+# each. The order is the order in which :root declares them — a different order
+# is pure diff. What is NOT here (--text and the twelve --bs-*) is structural:
+# same value in all three, and so it lives in render.py.
 PALETTE = {
-    "--bg": "#240046",          # fundo da pagina
-    "--surface": "#310a5c",     # cartao
-    "--surface-2": "#3d1270",   # cabecalho de cartao, chip
-    "--line": "#4d1d88",        # borda
-    "--accent": "#b57bff",      # acao primaria
-    "--accent-2": "#d2aaff",    # acao secundaria, realce
-    "--brand-a": "#7a2fd6",     # marca, inicio do gradiente
-    "--brand-b": "#b57bff",     # marca, fim do gradiente
-    "--text-dim": "#b9a6d4",    # texto secundario
+    "--bg": "#240046",          # page background
+    "--surface": "#310a5c",     # card
+    "--surface-2": "#3d1270",   # card header, chip
+    "--line": "#4d1d88",        # border
+    "--accent": "#b57bff",      # primary action
+    "--accent-2": "#d2aaff",    # secondary action, highlight
+    "--brand-a": "#7a2fd6",     # brand, gradient start
+    "--brand-b": "#b57bff",     # brand, gradient end
+    "--text-dim": "#b9a6d4",    # secondary text
 }
 
 # --------------------------------------------------------------------------
 # Cookies
 # --------------------------------------------------------------------------
 
-# Os três painéis podem ser abertos no mesmo navegador, no mesmo host, em portas
-# diferentes — e cookie não se separa por porta. Sem o nome do produto no nome
-# do cookie, entrar num painel derrubaria a sessão dos outros dois.
+# The three dashboards can be opened in the same browser, on the same host, on
+# different ports — and cookies are not separated by port. Without the product
+# name in the cookie name, signing into one dashboard would drop the session of
+# the other two.
 SESSION_COOKIE_NAME = "omnirtksync_session"
 STATE_COOKIE_NAME = "omnirtksync_sso_state"
 
-# As duas chaves de tradução que dependem do que ESTE gateway faz. O catálogo de
-# `i18n.py` é o mesmo texto nos três irmãos; estas duas não podiam ser, porque o
-# 9Router e o OmniRoute renovam credencial OAuth e o LiteLLM apenas inspeciona --
-# não há OAuth para renovar lá. Chamar os três de "agendador de renovação"
-# deixaria um deles mentindo na tela.
+# The two translation keys that depend on what THIS gateway does. The catalog
+# in `i18n.py` is the same text in all three siblings; these two could not be,
+# because 9Router and OmniRoute refresh OAuth credentials and LiteLLM only
+# inspects -- there is no OAuth to refresh there. Calling all three a "renewal
+# scheduler" would leave one of them lying on the screen.
 #
-# Ficam aqui, e não no catálogo, porque este é o arquivo onde mora o que muda de
-# produto para produto. O `i18n.py` sobrepõe estas por cima das comuns.
+# They stay here, and not in the catalog, because this is the file where what
+# changes from product to product lives. `i18n.py` lays these on top of the
+# common ones.
 PRODUCT_LABELS = {
     "en": {
         "cron.title": "Renewal scheduler",

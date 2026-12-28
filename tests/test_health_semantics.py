@@ -1,16 +1,16 @@
-"""Regressões da terceira rodada de revisão automática do PR.
+"""Regressions from the third round of automated review of the PR.
 
-O que cada grupo protege, em uma frase:
+What each group protects, in one sentence:
 
-- a trava de rate limit é um **prazo**, e uma trava vencida deixava a conexão
-  amarela para sempre porque nada apagava a marca;
-- uma instância local recém-criada dizia "ativa" sem nunca ter sido sondada;
-- uma conexão OAuth que o próprio gateway carimbou como recusada aparecia
-  saudável só porque o token ainda não tinha vencido;
-- o painel anunciava "instância inalcançável" para um catálogo vazio que o
-  ciclo acabara de gravar como ativo;
-- a sondagem era descartada inteira em bases com schema de coluna JSON;
-- `lastRefreshAt` era lido pelo painel e nunca escrito por ninguém.
+- the rate-limit lock is a **deadline**, and an expired lock left the connection
+  yellow forever because nothing erased the mark;
+- a newly created local instance said "active" without ever having been probed;
+- an OAuth connection that the gateway itself stamped as refused showed up
+  healthy only because the token had not expired yet;
+- the dashboard announced "instance unreachable" for an empty catalog that the
+  cycle had just written as active;
+- the probe result was thrown away entirely in databases with a JSON column schema;
+- `lastRefreshAt` was read by the dashboard and never written by anyone.
 """
 
 import json
@@ -27,7 +27,7 @@ from omni_rtksync.render import render_refresh_reason
 
 
 def now_plus(seconds: int) -> str:
-    """Timestamp ISO deslocado a partir de agora."""
+    """ISO timestamp offset from now."""
     return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat().replace(
         "+00:00", "Z"
     )
@@ -103,9 +103,9 @@ class TestGatewayStampCounts(unittest.TestCase):
         )
 
     def test_a_live_probe_outranks_a_stale_gateway_stamp(self):
-        # `test_status` guarda o ultimo erro do gateway e nao caduca sozinho.
-        # Depois que a sonda viva aprova a credencial, insistir no carimbo
-        # antigo repetia, ao contrario, a contradicao entre tela e banco.
+        # `test_status` keeps the gateway's last error and does not expire on its own.
+        # Once the live probe approves the credential, insisting on the old stamp
+        # repeated, in reverse, the contradiction between screen and database.
         c = connection(
             provider="github",
             accessToken="tok",
@@ -154,7 +154,7 @@ class TestDashboardMatchesTheDatabase(unittest.TestCase):
 
 
 class TestPersistenceInJsonSchema(unittest.TestCase):
-    """Bases com coluna `data` única perdiam a sondagem inteira."""
+    """Databases with a single `data` column lost the whole probe result."""
 
     def setUp(self):
         self.dir = tempfile.mkdtemp()
@@ -256,12 +256,12 @@ class TestRefreshStampInRelationalSchema(unittest.TestCase):
 
 
 class TestExpiredLockIsClearedByRealCycle(unittest.TestCase):
-    """A limpeza vale para qualquer conexão, não só para as de chave de API.
+    """The cleanup applies to any connection, not only to API key ones.
 
-    O primeiro corte tratava a trava dentro do ramo de chave de API. Uma
-    conexão OAuth — que é o caso comum no OmniRoute — passava longe dele e a
-    marca vencida continuava gravada, deixando a conexão amarela para sempre.
-    Este teste roda o ciclo inteiro contra um banco no schema relacional real.
+    The first cut handled the lock inside the API key branch. An OAuth connection —
+    which is the common case in OmniRoute — went nowhere near it and the expired
+    mark stayed written, leaving the connection yellow forever. This test runs the
+    whole cycle against a database with the real relational schema.
     """
 
     def setUp(self):
@@ -285,7 +285,7 @@ class TestExpiredLockIsClearedByRealCycle(unittest.TestCase):
                 None,
                 now_plus(7200),
                 "active",
-                now_plus(-7200),  # trava vencida há duas horas
+                now_plus(-7200),  # lock expired two hours ago
                 None,
                 None,
                 None,
@@ -320,7 +320,7 @@ if __name__ == "__main__":
 
 
 class TestProbeSentence(unittest.TestCase):
-    """Um 400 prova que a autenticação passou; a frase tem de dizer isso."""
+    """A 400 proves authentication passed; the sentence has to say so."""
 
     def messages(self, state, detail):
         import unittest.mock

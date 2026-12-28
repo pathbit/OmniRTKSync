@@ -1,4 +1,4 @@
-"""Testes de carregamento de .env e da configuração 100% por variável de ambiente."""
+"""Tests for .env loading and for configuration done entirely with environment variables."""
 
 import os
 import tempfile
@@ -32,7 +32,7 @@ class TestConfigEnv(unittest.TestCase):
             self.assertEqual(os.environ.get("TEST_ENV_VAR1"), "valor_um")
             self.assertEqual(os.environ.get("TEST_ENV_VAR2"), "valor com aspas")
             self.assertEqual(os.environ.get("TEST_ENV_VAR3"), "valor com aspas simples")
-            # Nao deve sobrescrever variaveis ja existentes
+            # Must not overwrite variables that already exist
             self.assertEqual(os.environ.get("TEST_EXISTING"), "valor_original")
         finally:
             if os.path.exists(temp_path):
@@ -60,7 +60,7 @@ class TestConfigEnv(unittest.TestCase):
 
 
 class TestSettingsFromEnv(unittest.TestCase):
-    """Cobre o contrato: toda configuração é alcançável sem abrir o dashboard."""
+    """Covers the contract: every setting is reachable without opening the dashboard."""
 
     def setUp(self):
         self.tmp_dir = tempfile.TemporaryDirectory()
@@ -71,14 +71,14 @@ class TestSettingsFromEnv(unittest.TestCase):
         self.tmp_dir.cleanup()
 
     def _env(self, **overrides):
-        """Ambiente limpo com apenas as variáveis informadas."""
+        """Clean environment with only the given variables."""
         base = {"DB_PATH": self.db_path, "HOST_HOME": self.tmp_dir.name}
         base.update(overrides)
         return unittest.mock.patch.dict(os.environ, base, clear=True)
 
     @staticmethod
     def _settings():
-        # env_file inexistente: isola o teste de qualquer .env presente no diretório.
+        # Nonexistent env_file: isolates the test from any .env in the directory.
         return Settings.from_env(env_file="")
 
     def test_defaults_without_any_variable(self):
@@ -122,10 +122,10 @@ class TestSettingsFromEnv(unittest.TestCase):
         self.assertEqual(s.cron_interval, 90)
 
     def test_env_credentials_override_the_saved_file(self):
-        """Sem isto, uma única troca de senha pela tela tornaria o ambiente inerte."""
+        """Without this, a single password change on the screen would make the environment inert."""
         with self._env(DASHBOARD_USER="operador", DASHBOARD_PASSWORD="do-ambiente"):
             s = self._settings()
-            # Simula um arquivo gravado anteriormente pela tela.
+            # Simulates a file previously written by the screen.
             with open(s.get_auth_file_path(), "w", encoding="utf-8") as f:
                 f.write('{"user": "da-tela", "password": "da-tela"}')
 
@@ -139,12 +139,12 @@ class TestSettingsFromEnv(unittest.TestCase):
             self.assertEqual(s.get_auth_credentials(), ("admin", "do-ambiente"))
 
     def test_saved_credentials_still_win_when_env_is_absent(self):
-        """Sem variáveis definidas, a tela continua sendo a fonte de verdade."""
+        """With no variables set, the screen is still the source of truth."""
         with self._env():
             s = self._settings()
             self.assertTrue(s.update_auth_credentials("da-tela", "Senha-Tela1"))
-            # A senha agora vive como hash no SQLite, então o que se verifica é
-            # a autenticação, não a igualdade do texto.
+            # The password now lives as a hash in SQLite, so what gets checked is
+            # authentication, not text equality.
             self.assertTrue(s.verify_credentials("da-tela", "Senha-Tela1"))
             self.assertFalse(s.verify_credentials("da-tela", "outra"))
 

@@ -1,12 +1,12 @@
-"""Uma linha malformada não derruba o ciclo nem o --status.
+"""A malformed row takes down neither the cycle nor --status.
 
-Medido: `--status` terminava em `TypeError: unsupported format string passed to
-NoneType.__format__` ao encontrar uma linha sem `test_status`, e qualquer
-exceção ao tratar uma conexão encerrava o ciclo inteiro -- as conexões que
-vinham depois dela ficavam sem renovação e sem sondagem.
+Measured: `--status` ended in `TypeError: unsupported format string passed to
+NoneType.__format__` on finding a row without `test_status`, and any exception
+while handling a connection ended the whole cycle -- the connections that came
+after it were left without refresh and without probe.
 
-Cada caso aqui põe a linha ruim ANTES de uma linha boa e confere que a boa foi
-tratada. Só segredos falsos.
+Each case here puts the bad row BEFORE a good one and checks that the good one
+was handled. Only fake secrets.
 """
 
 import contextlib
@@ -27,7 +27,7 @@ from omni_rtksync.gateway import (
     update_connection_health,
 )
 
-# Sem NOT NULL de propósito: é a linha que o schema não deveria deixar existir.
+# No NOT NULL on purpose: it is the row the schema should not allow to exist.
 COLUMNS = (
     "id TEXT PRIMARY KEY, provider TEXT, name TEXT, is_active INTEGER DEFAULT 1, access_token TEXT, "
     "refresh_token TEXT, expires_at TEXT, test_status TEXT, last_error TEXT, rate_limited_until TEXT, "
@@ -73,7 +73,7 @@ class Database(unittest.TestCase):
         conn.close()
 
     def insert_good_row(self):
-        """A última da tabela: só é sondada se o ciclo sobreviver às anteriores."""
+        """The last one in the table: it is only probed if the cycle survives the earlier ones."""
         self.insert_row("boa", api_key="sk-fake-boa", test_status="invalid", last_error="HTTP 401")
 
     def stored_row(self, cid):
@@ -140,9 +140,9 @@ class CycleKeepsGoing(Database):
         self.assertIsNone(cached_texts["boa"]["defect"])
 
     def test_an_expiry_that_breaks_the_parser_costs_only_its_own_connection(self):
-        # Sem a guarda por conexão o ciclo acabava na primeira conversão que
-        # levantasse. O valor "inf" fazia isso; hoje o conversor o devolve como
-        # "não é um instante", e aqui ele é posto para levantar de propósito.
+        # Without the per-connection guard the cycle ended at the first conversion that
+        # raised. The value "inf" did that; today the converter returns it as "not an
+        # instant", and here it is made to raise on purpose.
         self.insert_row("inf", provider="codex", access_token="fake-a", refresh_token="fake-r", expires_at="inf")
         self.insert_good_row()
         converts = normalizer.parse_expiry_to_ms
@@ -152,7 +152,7 @@ class CycleKeepsGoing(Database):
                 raise OverflowError("cannot convert float infinity to integer")
             return converts(value)
 
-        # O ciclo guarda o nome importado; os provedores importam na hora.
+        # The cycle holds the imported name; the providers import at call time.
         with patch.object(cli, "parse_expiry_to_ms", side_effect=raises_on_inf), patch.object(
             normalizer, "parse_expiry_to_ms", side_effect=raises_on_inf
         ):
@@ -188,7 +188,7 @@ class CycleKeepsGoing(Database):
         self.assertNotIn("sk-fake-k1", str(digest))
 
     def test_a_database_error_is_not_swallowed_as_a_bad_row(self):
-        """Banco travado vale para todas as linhas: quem chamou o ciclo é que relata."""
+        """A locked database applies to every row: whoever called the cycle is the one that reports it."""
         self.insert_good_row()
         with patch.object(cli, "update_connection_health", side_effect=sqlite3.OperationalError("database is locked")):
             with self.assertRaises(sqlite3.OperationalError):
@@ -250,8 +250,8 @@ class StatusDoesNotDrop(Database):
         return output.getvalue()
 
     def test_a_row_without_test_status_is_printed(self):
-        # A linha medida: test_status NULL, que é como o gateway grava a conta
-        # que ninguém testou ainda.
+        # The measured row: test_status NULL, which is how the gateway writes an account
+        # that nobody has tested yet.
         self.insert_row("nova", provider="openai", api_key="sk-fake-nova", test_status=None)
         output = self.status()
         self.assertRegex(output, r"openai\s+fake-nova\s+API Key\s+\[-\] not_checked")

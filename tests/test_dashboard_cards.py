@@ -1,14 +1,14 @@
-"""Os SEIS cartoes do painel, sempre os mesmos e sempre na mesma ordem.
+"""The SIX cards of the dashboard, always the same and always in the same order.
 
-A regra do dono e uma so: "as telas tem cards diferentes entre Litellmrtk,
-omnirtk e etc, tem que ter todos os cards iguais". O cartao EXISTE nos tres,
-sempre; o que muda e o conteudo. Quando este gateway nao tem aquele conceito, o
-cartao aparece com o estado vazio dizendo por que esta vazio AQUI -- e nao some
-da tela.
+The owner's rule is a single one: "the screens have different cards between
+Litellmrtk, omnirtk and so on, they all have to have the same cards". The card
+EXISTS in all three, always; what changes is the content. When this gateway does
+not have that concept, the card shows up with the empty state saying why it is
+empty HERE -- and does not vanish from the screen.
 
-Esta guarda existe porque a alternativa e alguem abrir as tres telas lado a lado
-e reparar na falta. Foi assim que "Chaves virtuais" e "Modelos cadastrados"
-ficaram so no LiteLlmRTKSync por tempo demais.
+This guard exists because the alternative is someone opening the three screens
+side by side and noticing what is missing. That is how "Virtual keys" and
+"Registered models" stayed only in LiteLlmRTKSync for too long.
 """
 
 import os
@@ -25,7 +25,7 @@ from omni_rtksync.models import (
 )
 from omni_rtksync import render
 
-# A ordem e contrato, nao gosto: e a mesma nos tres paineis.
+# The order is a contract, not taste: it is the same on all three dashboards.
 CARD_ORDER = [
     "gateway.title",
     "cron.title",
@@ -69,11 +69,11 @@ class TheSixCardsAreOnScreen(unittest.TestCase):
             )
 
     def test_card_without_data_shows_empty_state_and_stays(self):
-        """Estado vazio honesto e melhor que assimetria: o cartao continua la."""
+        """An honest empty state is better than asymmetry: the card is still there."""
         html = page(lang="pt")
         for key in ("connections.empty", "keys.empty", "models.empty", "combos.empty"):
             self.assertIn(render.translate(key, "pt"), html)
-        # Os quatro usam o MESMO bloco de estado vazio da familia.
+        # All four use the SAME empty-state block of the family.
         self.assertEqual(html.count("bi-inbox fs-1"), 4)
 
 
@@ -100,7 +100,7 @@ class VirtualKeysOnScreen(unittest.TestCase):
         self.assertIn("litellm-bridge", html)
         self.assertIn("Chave virtual", html)
         self.assertIn("key-detail-0", html)
-        # As mesmas sete colunas dos irmaos, na mesma casca.
+        # The same seven columns as the siblings, in the same shell.
         for css_class in ("c-provider", "c-name", "c-type", "c-status",
                        "c-expiry", "c-renewal", "c-detail"):
             self.assertIn(css_class, html)
@@ -110,7 +110,7 @@ class VirtualKeysOnScreen(unittest.TestCase):
         self.assertIn("72ad7e37-27fd-40cb-9d94-cb4f52471e99", html)
 
     def test_three_refusal_paths_give_the_same_cell_state(self):
-        """Revogada, banida e desativada: o gateway recusa as tres."""
+        """Revoked, banned and disabled: the gateway refuses all three."""
         for field_name, value in (("revokedAt", "2026-09-13T22:00:00Z"),
                              ("isBanned", True),
                              ("isActive", False)):
@@ -168,11 +168,11 @@ class RegisteredModelsOnScreen(unittest.TestCase):
         self.assertEqual(self._model_record().health_status, "not_checked")
 
     def test_a_large_catalog_is_paginated_by_ten(self):
-        """Paginar substituiu o corte fixo em 150 linhas.
+        """Pagination replaced the fixed cut at 150 rows.
 
-        Truncar em silencio mentia sobre o tamanho do catalogo, e truncar
-        avisando ("mostrando 150 de 550") deixava as outras 400 linhas
-        inalcancaveis. Dez por pagina mostra menos e nao esconde nada.
+        Truncating in silence lied about the size of the catalog, and truncating with a
+        notice ("showing 150 of 550") left the other 400 rows unreachable. Ten per page
+        shows less and hides nothing.
         """
         many = [self._model_record(id=f"m-{i}") for i in range(25)]
         html = render.render_models_table(many, "pt")
@@ -188,7 +188,7 @@ class RegisteredModelsOnScreen(unittest.TestCase):
 
 
 class NothingSecretOnScreen(unittest.TestCase):
-    """O material da chave virtual nao sai do banco -- nem por engano."""
+    """Virtual key material does not leave the database -- not even by mistake."""
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()
@@ -249,7 +249,7 @@ class NothingSecretOnScreen(unittest.TestCase):
 
 
 class OldSchemaDoesNotBreakTheDashboard(unittest.TestCase):
-    """Instalacao sem as tabelas novas mostra o cartao vazio, nao um erro."""
+    """An install without the new tables shows the empty card, not an error."""
 
     def setUp(self):
         self.temp_dir = tempfile.TemporaryDirectory()

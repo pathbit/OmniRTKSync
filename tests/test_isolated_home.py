@@ -1,18 +1,19 @@
-"""Nenhum teste lê a pasta pessoal de quem roda a suíte.
+"""No test reads the home folder of whoever runs the suite.
 
-A descoberta de credenciais procura em HOST_HOME e, sem ela, na pasta pessoal
-do processo. Um teste que montava o motor sem dizer onde fica o host lia,
-portanto, os arquivos de credencial de verdade de quem rodava a suíte
-(`~/.codex/auth.json`, `~/.claude.json` ...) e os comparava com o banco de teste.
+Credential discovery looks in HOST_HOME and, without it, in the home folder of
+the process. A test that built the engine without saying where the host is
+therefore read the real credential files of whoever ran the suite
+(`~/.codex/auth.json`, `~/.claude.json` ...) and compared them with the test
+database.
 
-Este módulo aponta HOME e HOST_HOME para uma pasta temporária vazia ao ser
-importado. Isso acontece antes de qualquer teste rodar: `unittest discover`
-importa todos os módulos de teste antes de executar o primeiro, e
-`tests/__init__.py` importa este quando a suíte roda como pacote. Teste que
-precisa de um host com arquivos monta o seu e passa `host_home`.
+This module points HOME and HOST_HOME at an empty temporary folder when it is
+imported. That happens before any test runs: `unittest discover` imports every
+test module before running the first one, and `tests/__init__.py` imports this
+one when the suite runs as a package. A test that needs a host with files builds
+its own and passes `host_home`.
 
-Os testes daqui cobrem também a outra metade do mesmo defeito: um HOST_HOME
-informado que não existe caía, em silêncio, na pasta pessoal do processo.
+The tests here also cover the other half of the same defect: a HOST_HOME that was
+given and does not exist fell back, silently, to the home folder of the process.
 """
 
 import atexit
@@ -30,12 +31,12 @@ PREFIX = "omnirtksync-testes-"
 def isolate_home():
     current = os.environ.get("HOME", "")
     if PREFIX in current and os.environ.get("HOST_HOME") == current:
-        return current  # já isolada (este módulo pode ser importado com dois nomes)
+        return current  # already isolated (this module may be imported under two names)
     temp_home = tempfile.mkdtemp(prefix=PREFIX)
     atexit.register(shutil.rmtree, temp_home, ignore_errors=True)
     os.environ["HOME"] = temp_home
     os.environ["HOST_HOME"] = temp_home
-    # Caminho de credencial que quem roda a suíte pode ter no próprio shell.
+    # Credential path that whoever runs the suite may have in their own shell.
     os.environ.pop("ANTIGRAVITY_TOKEN_PATH", None)
     return temp_home
 
@@ -47,8 +48,8 @@ from omni_rtksync.cli import OmniSyncEngine  # noqa: E402
 from omni_rtksync.config import Settings  # noqa: E402
 from omni_rtksync.gateway import GoogleProvider, HostDiscoveryEngine  # noqa: E402
 
-# A candidata fixa da descoberta (/root/.gemini no container) não obedece a HOME
-# nem a HOST_HOME, e para quem roda a suíte como root ela É a pasta pessoal.
+# The fixed discovery candidate (/root/.gemini in the container) obeys neither
+# HOME nor HOST_HOME, and for whoever runs the suite as root it IS the home folder.
 CONTAINER_GEMINI = os.path.join(TEST_HOME, "gemini-do-container")
 config.CONTAINER_GEMINI_DIR = CONTAINER_GEMINI
 gateway.CONTAINER_GEMINI_DIR = CONTAINER_GEMINI
@@ -88,23 +89,23 @@ class SuiteNeverReadsTheRealHome(unittest.TestCase):
         self.assertEqual(outside, [], "caminho de credencial fora da pasta dos testes")
 
     def test_the_package_runs_the_same_isolation(self):
-        """`python -m unittest tests.test_x` não passa pelo discover: passa pelo pacote."""
+        """`python -m unittest tests.test_x` does not go through discover: it goes through the package."""
         with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "__init__.py"), encoding="utf-8") as file_path:
             self.assertIn("from . import test_isolated_home", file_path.read())
 
 
 class MissingHostHome(unittest.TestCase):
-    """Volume não montado ou caminho digitado errado: nada é descoberto."""
+    """Volume not mounted or mistyped path: nothing is discovered."""
 
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
-        # A pasta pessoal do processo, com credencial: é ela que não pode ser lida.
+        # The home folder of the process, with a credential: it is the one that cannot be read.
         self.process_home = os.path.join(self.tmp.name, "casa-do-processo")
         write_json(os.path.join(self.process_home, ".codex", "auth.json"), CODEX_TOKEN)
         self.missing_path = os.path.join(self.tmp.name, "host-que-nao-foi-montado")
-        # Como numa instalação de verdade: a variável aponta para o volume que
-        # não foi montado, e a pasta pessoal do processo existe.
+        # As in a real installation: the variable points at the volume that was not
+        # mounted, and the home folder of the process exists.
         env = patch.dict(
             os.environ, {"HOME": self.process_home, "HOST_HOME": self.missing_path, "STORAGE_ENCRYPTION_KEY": ""}
         )
@@ -134,7 +135,7 @@ class MissingHostHome(unittest.TestCase):
         discovery = HostDiscoveryEngine(host_home=self.missing_path, extra_paths=[loose_path])
         self.assertIsNone(discovery._read_json(loose_path))
         self.assertIsNone(discovery.discover_google())
-        # Com o host presente o mesmo arquivo é lido: a guarda é só para a ausência.
+        # With the host present the same file is read: the guard is only for absence.
         self.assertIsNotNone(HostDiscoveryEngine(host_home=self.process_home, extra_paths=[loose_path]).discover_google())
 
     def test_settings_leave_the_fixed_container_path_out(self):
@@ -147,7 +148,7 @@ class MissingHostHome(unittest.TestCase):
             self.assertIn(fixed_token_path, Settings.from_env(env_file="").credential_paths)
 
     def test_a_credential_file_named_explicitly_is_still_read(self):
-        """ANTIGRAVITY_TOKEN_PATH é um arquivo indicado pelo operador, não descoberta."""
+        """ANTIGRAVITY_TOKEN_PATH is a file pointed to by the operator, not discovery."""
         pointed_path = os.path.join(self.tmp.name, "indicado.json")
         write_json(pointed_path, {"access_token": "fake-indicado", "refresh_token": "fake-indicado-r"})
         with patch.dict(os.environ, {"HOST_HOME": self.missing_path, "ANTIGRAVITY_TOKEN_PATH": pointed_path,

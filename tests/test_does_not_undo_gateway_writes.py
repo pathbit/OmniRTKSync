@@ -1,19 +1,18 @@
-"""O sincronizador não desfaz o que o gateway decidiu.
+"""The synchronizer does not undo what the gateway decided.
 
-Medido contra o OmniRoute 3.8.56:
+Measured against OmniRoute 3.8.56:
 
-- `update_connection` gravava `test_status='active'` por cima de `banned`, que
-  é terminal no gateway, e deixava `error_code`/`last_error` de uma falha
-  antiga ao lado do `active` novo;
-- `token_expires_at` não era gravada, e o gateway -- que a prefere a
-  `expires_at` -- renovava de novo a conta recém-renovada;
-- a escrita partia da foto do início do ciclo: um token que o gateway
-  rotacionou nesse meio-tempo voltava a ser o antigo;
-- duas chamadas seguidas do gravador de sondagem, com o mesmo veredito,
-  regravavam `last_tested`, `last_health_check_at`, `updated_at` e
-  `credentialCheckedAt`.
+- `update_connection` wrote `test_status='active'` over `banned`, which is
+  terminal in the gateway, and left the `error_code`/`last_error` of an old
+  failure next to the new `active`;
+- `token_expires_at` was not written, and the gateway -- which prefers it to
+  `expires_at` -- renewed the freshly renewed account again;
+- the write started from the snapshot taken at the start of the cycle: a token
+  the gateway rotated in the meantime went back to the old one;
+- two calls in a row of the probe writer, with the same verdict, rewrote
+  `last_tested`, `last_health_check_at`, `updated_at` and `credentialCheckedAt`.
 
-Só segredos falsos, e o schema é um recorte do `provider_connections` real.
+Only fake secrets, and the schema is a slice of the real `provider_connections`.
 """
 
 import base64
@@ -161,7 +160,7 @@ class TerminalStateStays(Database):
         self.assertEqual(set(TERMINAL_STATUSES), {"banned", "expired", "deactivated", "credits_exhausted"})
 
     def test_a_renewal_over_an_ordinary_error_writes_active_and_clears_the_error(self):
-        # A linha medida: 'error' virava 'active' com network_error ao lado.
+        # The measured row: 'error' turned into 'active' with network_error next to it.
         self.insert_row(test_status="error", backoff_level=2, **OLD_ERROR)
         self.assertTrue(update_connection(self.db, "c1", "fake-novo", "fake-novo-r", NEW_EXPIRY_MS))
         after = self.stored_row()
@@ -191,7 +190,7 @@ class TerminalStateStays(Database):
 
     def test_a_valid_probe_over_invalid_clears_the_error_it_left(self):
         self.insert_row(provider="groq", test_status="invalid", last_error="HTTP 401", error_code="401")
-        # O ciclo devolve em last_error o erro que leu da própria linha.
+        # The cycle returns in last_error the error it read from the row itself.
         self.assertTrue(update_connection_health(self.db, "c1", test_status="active", last_error="HTTP 401"))
         after = self.stored_row()
         self.assertEqual(after["test_status"], "active")
@@ -224,7 +223,7 @@ class ExpiryInBothColumns(Database):
 
 
 class WithoutTheNewColumn(Database):
-    """Instalação mais antiga, sem token_expires_at nem provider_specific_data."""
+    """Older install, without token_expires_at or provider_specific_data."""
 
     columns = (
         "id TEXT PRIMARY KEY, provider TEXT NOT NULL, name TEXT, access_token TEXT, "
@@ -346,8 +345,8 @@ class DisabledAccountIsLeftAsIs(Database):
         self.assertFalse(self.snapshot("desligada")["isActive"])
 
     def test_an_inactive_connection_is_neither_renewed_nor_probed_nor_written(self):
-        # Tudo o que o ciclo faria numa conta ligada: formato numérico, trava
-        # vencida, token vencido e credencial diferente no host.
+        # Everything the cycle would do on an enabled account: numeric format, expired
+        # lock, expired token and a different credential on the host.
         self.insert_row(is_active=0, expires_at="1500000000000", rate_limited_until=iso(-7200))
         self.insert_row(cid="k1", provider="groq", is_active=0, access_token=None, refresh_token=None,
                     api_key="sk-fake")
@@ -425,7 +424,7 @@ class NoChangeNoWrite(Database):
         self.assertIsNotNone(first_page["last_tested"])
         self.assertIn("credentialCheckedAt", json.loads(first_page["provider_specific_data"]))
 
-        time.sleep(0.01)  # o carimbo tem resolução de milissegundos
+        time.sleep(0.01)  # the timestamp has millisecond resolution
         self.assertFalse(
             update_connection_health(self.db, "c1", test_status="active", credential_state="valid"),
             "nada mudou: nada a gravar",
@@ -451,7 +450,7 @@ class NoChangeNoWrite(Database):
         self.assertFalse(update_connection_health(self.db, "c1", clear_rate_limit=True), "já não há trava")
 
     def test_the_second_cycle_with_live_checks_writes_nothing(self):
-        """O caminho do padrão (CREDENTIAL_CHECK_ENABLED=1), com o provedor simulado."""
+        """The default path (CREDENTIAL_CHECK_ENABLED=1), with the provider simulated."""
         self.insert_row(provider="groq", access_token=None, refresh_token=None, api_key="sk-fake",
                     test_status="error", **OLD_ERROR)
         self.insert_row(cid="o1", provider="codex", expires_at=iso(86400), token_expires_at=iso(86400))
@@ -481,10 +480,10 @@ class NoChangeNoWrite(Database):
 
 
 class ResponseWithoutTokenKeepsStoredValues(Database):
-    """Uma resposta 200 do provedor que não traz o token não pode custar o token guardado.
+    """A 200 answer from the provider that brings no token must not cost the stored token.
 
-    Medido antes do conserto: `{"access_token": null}` na resposta do Google
-    gravava NULL em `access_token` e registrava "OAuth renovado com sucesso".
+    Measured before the fix: `{"access_token": null}` in Google's answer wrote NULL
+    into `access_token` and logged "OAuth refreshed successfully".
     """
 
     def google_cycle(self, response):

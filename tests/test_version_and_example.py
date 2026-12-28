@@ -1,10 +1,10 @@
-"""Dois números que o repositório escreve em dois lugares têm de coincidir.
+"""Two numbers that the repository writes in two places have to match.
 
-- `__version__` dizia 1.0.3 com o `pyproject.toml` em 1.0.4: a imagem e o pacote
-  anunciavam versões diferentes do mesmo código.
-- O `.env.example` mandava o log para `/app/data/logs`, dentro do volume de
-  dados do gateway, enquanto o compose de exemplo monta um volume próprio em
-  `/app/logs`: quem copiava o exemplo deixava o volume de log vazio.
+- `__version__` said 1.0.3 with `pyproject.toml` at 1.0.4: the image and the
+  package announced different versions of the same code.
+- `.env.example` sent the log to `/app/data/logs`, inside the gateway data
+  volume, while the example compose mounts a volume of its own at `/app/logs`:
+  whoever copied the example left the log volume empty.
 """
 
 import importlib
@@ -53,7 +53,7 @@ class LogInTheLogVolume(unittest.TestCase):
         folder = example.group(1).rstrip("/")
         self.assertTrue(folder == target or folder.startswith(target + "/"),
                         f"LOG_DIR={folder} fica fora do volume montado em {target}")
-        # E é o mesmo valor que o compose usa quando a variável não vem.
+        # And it is the same value compose uses when the variable is not given.
         self.assertIn("LOG_DIR=${LOG_DIR:-%s}" % folder, compose)
 
 

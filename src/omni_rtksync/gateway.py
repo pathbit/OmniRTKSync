@@ -1,18 +1,19 @@
-"""Domínio: tudo o que este sincronizador sabe sobre o gateway a que se liga.
+"""Domain: everything this synchronizer knows about the gateway it connects to.
 
-Este é o ÚNICO módulo do pacote onde a divergência entre os três irmãos é
-legítima e fica. Painel, render, sessão, SSO e i18n são o mesmo texto nos três;
-o que muda é o que existe atrás deste arquivo — aqui um SQLite no disco do
-gateway, num irmão um proxy com API HTTP e Postgres.
+This is the ONLY module of the package where divergence among the three siblings
+is legitimate and stays. Dashboard, render, session, SSO and i18n are the same
+text in all three; what changes is what exists behind this file — here a SQLite
+on the gateway's disk, in one sibling a proxy with an HTTP API and Postgres.
 
-Ele reúne o que antes morava em três módulos separados (`database.py`,
-`discovery.py` e `providers.py`). Separados, eles eram três nomes de arquivo que
-os irmãos não tinham, e enquanto os nomes fossem diferentes nenhum teste
-conseguia afirmar que o resto era igual.
+It brings together what used to live in three separate modules (`database.py`,
+`discovery.py` and `providers.py`). Separate, they were three file names the
+siblings did not have, and as long as the names differed no test could assert
+that the rest was the same.
 
-Por que banco e não API: este gateway guarda conexões, chaves e catálogo num
-SQLite próprio, e não publica API administrativa para escrevê-los. O painel lê
-o arquivo diretamente e só escreve em coluna que o schema instalado tem.
+Why a database and not an API: this gateway keeps connections, keys and catalog
+in its own SQLite, and publishes no administrative API to write them. The
+dashboard reads the file directly and only writes to a column that the installed
+schema has.
 """
 
 import base64
@@ -45,26 +46,26 @@ from .models import ConnectionRecord, parse_instant
 from .normalizer import ttl_seconds
 
 # ---------------------------------------------------------------------------
-# Armazenamento cifrado do gateway (enc:v1)
+# Encrypted storage of the gateway (enc:v1)
 #
-# O gateway cifra credenciais em repouso com AES-256-GCM. Formato (medido no
-# bundle do servidor):
+# The gateway encrypts credentials at rest with AES-256-GCM. Format (measured in
+# the server bundle):
 #
 #     enc:v1:<iv_hex>:<ciphertext_hex>:<auth_tag_hex>
 #
-# Derivacao da chave (linha exata do bundle: scryptSync(key, contexto, 32)):
+# Key derivation (exact line of the bundle: scryptSync(key, context, 32)):
 #
-#     chave32 = scrypt(senha=STORAGE_ENCRYPTION_KEY,
-#                      sal="omniroute-field-encryption-v1",
-#                      n=16384, r=8, p=1, dklen=32)
+#     key32 = scrypt(password=STORAGE_ENCRYPTION_KEY,
+#                    salt="omniroute-field-encryption-v1",
+#                    n=16384, r=8, p=1, dklen=32)
 #
-# O sal e o CONTEXTO estatico acima -- o sha256 da chave so aparece no caminho
-# legado de migracao, nao no formato vigente. A chave chega por variavel de
-# ambiente e nunca vai a log: falhas devolvem None ou o valor original, sem
-# detalhe do material.
+# The salt is the static CONTEXT above -- the sha256 of the key only shows up in
+# the legacy migration path, not in the current format. The key arrives through
+# an environment variable and never goes to a log: failures return None or the
+# original value, with no detail of the material.
 #
-# Vive aqui, e nao em modulo proprio, porque o formato e o nome do gateway sao
-# exatamente o que este arquivo existe para concentrar.
+# It lives here, and not in its own module, because the format and the gateway
+# name are exactly what this file exists to concentrate.
 # ---------------------------------------------------------------------------
 
 ENC_PREFIX = "enc:v1:"
@@ -72,12 +73,12 @@ ENC_CONTEXT_SALT = b"omniroute-field-encryption-v1"
 
 
 def _aes():
-    """AES da pycryptodome, importada na hora do uso; None quando ausente.
+    """pycryptodome's AES, imported at the point of use; None when absent.
 
-    Importar no topo derrubaria a coleta de qualquer ambiente que rode o
-    pacote a partir do codigo-fonte sem instalar as dependencias. Sem a
-    biblioteca o modulo se comporta como antes desta evolucao: o valor cifrado
-    segue intacto e o painel o trata como "nao verificavel daqui".
+    Importing at the top would break collection in any environment that runs the
+    package from source without installing the dependencies. Without the library
+    the module behaves as it did before this change: the encrypted value stays
+    intact and the dashboard treats it as "cannot be checked from here".
     """
 
     try:
@@ -87,9 +88,9 @@ def _aes():
     return AES
 
 
-# O scrypt custa de propósito (medido: 12,5 s para decifrar 50 conexões, uma
-# derivação por campo). A chave derivada depende só de (chave, sal), então fica
-# em memória: o processo já guarda a própria chave no ambiente.
+# scrypt is expensive on purpose (measured: 12.5 s to decrypt 50 connections,
+# one derivation per field). The derived key depends only on (key, salt), so it
+# stays in memory: the process already holds the key itself in the environment.
 @functools.lru_cache(maxsize=8)
 def _derive_key(secret: str, salt: bytes = ENC_CONTEXT_SALT) -> bytes:
     return hashlib.scrypt(
@@ -102,10 +103,11 @@ def _derive_key(secret: str, salt: bytes = ENC_CONTEXT_SALT) -> bytes:
     )
 
 
-# Arquivos onde o gateway persiste os segredos que ele mesmo gera no primeiro
-# boot, na pasta do banco (modo 0600). Quando STORAGE_ENCRYPTION_KEY chega vazia
-# ao gateway, a chave que cifra o banco existe SÓ num deles: `server.env` no
-# gateway original, `.env` no heterion-router (medido na versão 0.1.0).
+# Files where the gateway persists the secrets it generates itself on first
+# boot, in the database folder (mode 0600). When STORAGE_ENCRYPTION_KEY reaches
+# the gateway empty, the key that encrypts the database exists ONLY in one of
+# them: `server.env` in the original gateway, `.env` in heterion-router
+# (measured on version 0.1.0).
 GATEWAY_SECRET_FILES = ("server.env", ".env")
 
 SOURCE_ENVIRONMENT = "ambiente (STORAGE_ENCRYPTION_KEY)"
@@ -113,7 +115,7 @@ SOURCE_NONE = "nenhuma"
 
 
 def _value_from_file(raw: str) -> str:
-    """O valor como o gateway o lê: sem as aspas e sem o comentário do fim da linha."""
+    """The value as the gateway reads it: without the quotes and the end-of-line comment."""
     value = raw.strip()
     if value.startswith("#"):
         return ""
@@ -124,11 +126,12 @@ def _value_from_file(raw: str) -> str:
 
 
 def encryption_key(db_path: Optional[str] = None) -> Tuple[str, str]:
-    """Chave de cifra em uso e de onde ela veio: `(valor, origem)`.
+    """Encryption key in use and where it came from: `(value, source)`.
 
-    O ambiente vence quando preenchido. Vazio, vale a linha
-    `STORAGE_ENCRYPTION_KEY=<valor>` do arquivo de segredos que o gateway grava
-    ao lado do banco. A origem é texto para o log; o valor nunca vai a log.
+    The environment wins when set. When empty, the line
+    `STORAGE_ENCRYPTION_KEY=<value>` of the secrets file the gateway writes next to
+    the database applies. The source is text for the log; the value never goes to a
+    log.
 
     A `export NAME=` line, which the gateway does not read, only counts when no
     file has a plain one.
@@ -144,7 +147,7 @@ def encryption_key(db_path: Optional[str] = None) -> Tuple[str, str]:
     for file_name in GATEWAY_SECRET_FILES:
         path = os.path.join(folder, file_name)
         try:
-            # utf-8-sig: um editor que grava BOM não pode esconder a primeira linha.
+            # utf-8-sig: an editor that writes a BOM must not hide the first line.
             with open(path, "r", encoding="utf-8-sig") as file_path:
                 rows = file_path.read().splitlines()
         except FileNotFoundError:
@@ -180,10 +183,10 @@ def is_encrypted(value: object) -> bool:
 
 
 def decrypt(value: str, *, secret: str | None = None) -> str | None:
-    """Decifra um valor `enc:v1:`; None quando não decifra (nunca levanta).
+    """Decrypts an `enc:v1:` value; None when it cannot (never raises).
 
-    Valores fora do formato passam intactos (passthrough), como o próprio
-    gateway faz quando a chave está ausente.
+    Values outside the format pass through intact (passthrough), as the gateway
+    itself does when the key is missing.
     """
 
     if not is_encrypted(value):
@@ -211,14 +214,14 @@ def decrypt(value: str, *, secret: str | None = None) -> str | None:
 
 
 def decrypt_if_needed(value: str, *, secret: str | None = None) -> str:
-    """Atalho: decifra quando cifrado; devolve o original quando ilegível."""
+    """Shortcut: decrypts when encrypted; returns the original when unreadable."""
 
     result = decrypt(value, secret=secret)
     return result if result is not None else value
 
 
 def encrypt(value: str, *, secret: str | None = None) -> str:
-    """Cifra no formato `enc:v1:`; sem chave, devolve o original (passthrough)."""
+    """Encrypts in the `enc:v1:` format; without a key, returns the original (passthrough)."""
 
     if not value or is_encrypted(value):
         return value
@@ -242,13 +245,14 @@ def _credentials_can_be_replaced(*stored_values: object, secret: str | None = No
 
 
 def _key_contradicted_by_db(cursor: Any, tbl: str, cols: Any, secret: str) -> bool:
-    """True quando o banco tem credencial cifrada e a chave em uso não decifra NENHUMA.
+    """True when the database has encrypted credentials and the key in use decrypts NONE.
 
-    É a única prova disponível quando a linha a regravar está em claro: se o
-    gateway cifra (há `enc:v1:` na tabela) e a chave em uso não abre nada do que
-    ele cifrou, ela não é a dele -- e o que fosse gravado com ela (ou em claro,
-    sem chave nenhuma) o gateway não leria como o resto. Sem valor cifrado na
-    tabela não há o que desmentir: é o banco legado, que aceita texto em claro.
+    It is the only proof available when the row to be rewritten is in plain text: if
+    the gateway encrypts (there is `enc:v1:` in the table) and the key in use opens
+    nothing of what it encrypted, it is not the gateway's key -- and whatever was
+    written with it (or in plain text, with no key at all) the gateway would not
+    read like the rest. With no encrypted value in the table there is nothing to
+    disprove: it is a legacy database, which accepts plain text.
     """
     columns = [name for name in ("access_token", "refresh_token", "api_key") if name in cols]
     has_encrypted = False
@@ -262,31 +266,31 @@ def _key_contradicted_by_db(cursor: Any, tbl: str, cols: Any, secret: str) -> bo
 
 
 # ---------------------------------------------------------------------------
-# Banco do gateway: leitura e mutação segura do SQLite
+# Gateway database: safe reading and mutation of SQLite
 # ---------------------------------------------------------------------------
 
 def _db_uri(db_path: str, mode: str) -> str:
-    """URI do SQLite com modo explícito (`ro` ou `rw`): nenhum dos dois cria o arquivo."""
+    """SQLite URI with an explicit mode (`ro` or `rw`): neither one creates the file."""
     return "file:" + urllib.parse.quote(os.path.abspath(db_path)) + f"?mode={mode}"
 
 
 def get_db_connection(db_path: str) -> sqlite3.Connection:
     if not os.path.exists(db_path):
         raise FileNotFoundError(f"Banco SQLite do gateway não encontrado em: {db_path}")
-    # `sqlite3.connect(caminho)` cria um arquivo vazio quando ele não existe. Se
-    # o arquivo sumir entre a conferência acima e esta linha, o modo `rw` falha
-    # em vez de deixar um storage.sqlite vazio no volume do gateway.
+    # `sqlite3.connect(path)` creates an empty file when it does not exist. If the
+    # file disappears between the check above and this line, `rw` mode fails instead
+    # of leaving an empty storage.sqlite in the gateway volume.
     conn = sqlite3.connect(_db_uri(db_path, "rw"), uri=True, timeout=15.0)
     conn.row_factory = sqlite3.Row
     return conn
 
 
-# Colunas de provider_connections que este módulo usa SEM conferir antes se
-# existem: `id` e `provider` na leitura (get_all_connections); `expires_at` e
-# `updated_at` em normalize_expiry_format; `access_token`, `refresh_token`,
-# `expires_at`, `test_status` e `updated_at` em update_connection. As demais
-# (provider_specific_data, last_tested, rate_limited_until...) só são escritas
-# depois de um PRAGMA table_info, então a falta delas não quebra nada.
+# Columns of provider_connections that this module uses WITHOUT first checking
+# they exist: `id` and `provider` on read (get_all_connections); `expires_at`
+# and `updated_at` in normalize_expiry_format; `access_token`, `refresh_token`,
+# `expires_at`, `test_status` and `updated_at` in update_connection. The others
+# (provider_specific_data, last_tested, rate_limited_until...) are only written
+# after a PRAGMA table_info, so their absence breaks nothing.
 REQUIRED_COLUMNS = (
     "id",
     "provider",
@@ -297,9 +301,9 @@ REQUIRED_COLUMNS = (
     "updated_at",
 )
 
-# Arquivos de estado da reescrita em Rust do gateway (omniroute-rust). Ela não
-# tem SQLite: o estado são fotografias JSON na pasta de dados, regravadas
-# inteiras a partir da memória. Nenhum destes nomes é escrito por este painel.
+# State files of the Rust rewrite of the gateway (omniroute-rust). It has no
+# SQLite: the state is JSON snapshots in the data folder, rewritten whole from
+# memory. None of these names is written by this dashboard.
 JSON_STATE_FILES = (
     "provider-connections.json",
     "api-keys.json",
@@ -312,16 +316,16 @@ JSON_STATE_FILES = (
 
 
 def _json_state_file(db_path: str) -> List[str]:
-    """Arquivos de estado JSON presentes na pasta do banco (só olha, não abre)."""
+    """JSON state files present in the database folder (only looks, does not open)."""
     folder = os.path.dirname(os.path.abspath(db_path))
     return [name for name in JSON_STATE_FILES if os.path.isfile(os.path.join(folder, name))]
 
 
 def db_not_created_yet(db_path: str) -> bool:
-    """True só no estado normal de uma stack recém-subida: o arquivo não existe ainda.
+    """True only in the normal state of a freshly started stack: no file yet.
 
-    Pasta ilegível e gateway que guarda o estado em JSON não são espera: são
-    recusa, e quem explica é `banco_utilizavel`.
+    An unreadable folder and a gateway that keeps its state in JSON are not
+    waiting: they are refusals, and `db_is_usable` is what explains them.
     """
     try:
         os.stat(db_path)
@@ -333,26 +337,26 @@ def db_not_created_yet(db_path: str) -> bool:
 
 
 def db_is_writable(db_path: str) -> bool:
-    """Se este processo consegue ler E gravar o banco: sem isso nenhum ciclo conclui.
+    """Whether this process can read AND write the database: without it no cycle completes.
 
-    E a pergunta do ``/healthz``. Um banco legivel e nao gravavel (o caso do
-    ``user:`` diferente do uid do gateway) lista conexoes no ``--status`` e
-    falha em toda escrita; dizer "saudavel" ali escondia o defeito.
+    It is the ``/healthz`` question. A readable but not writable database (the case
+    of ``user:`` different from the gateway's uid) lists connections in ``--status``
+    and fails on every write; saying "healthy" there hid the defect.
     """
     return os.access(db_path, os.R_OK | os.W_OK)
 
 
 def db_is_usable(db_path: str) -> Tuple[bool, str]:
-    """Diz se o arquivo em `db_path` é um banco que este sincronizador sabe ler e gravar.
+    """Says whether the file at `db_path` is a database this synchronizer can read and write.
 
-    Devolve `(True, "")` ou `(False, motivo)`. NUNCA cria nem modifica nada: o
-    arquivo é aberto em modo somente leitura e só o schema é consultado. O
-    motivo é uma frase completa, pronta para o log, e nunca traz credencial.
+    Returns `(True, "")` or `(False, reason)`. NEVER creates or modifies anything:
+    the file is opened read-only and only the schema is queried. The reason is a
+    full sentence, ready for the log, and never carries a credential.
 
-    Existe porque o nome `storage.sqlite` e a tabela `provider_connections` não
-    são exclusivos deste gateway: o gomniroute (Go) usa os dois com `id INTEGER`
-    e `expires_at` em segundos, e um ciclo contra ele regravava colunas
-    numéricas com texto ISO. Na dúvida, não se escreve.
+    It exists because the name `storage.sqlite` and the table `provider_connections`
+    are not exclusive to this gateway: gomniroute (Go) uses both with `id INTEGER`
+    and `expires_at` in seconds, and a cycle against it rewrote numeric columns with
+    ISO text. When in doubt, do not write.
     """
     folder = os.path.dirname(os.path.abspath(db_path))
     try:
@@ -381,11 +385,11 @@ def db_is_usable(db_path: str) -> Tuple[bool, str]:
             f"e o arquivo pertence ao uid {owner}."
         )
 
-    # Somente leitura, e sem deixar rastro: num banco em WAL que ninguém tem
-    # aberto, até um leitor faz o SQLite criar `-shm` e `-wal` ao lado. Sem
-    # `-wal` no disco não há nada fora do arquivo principal para ler, e
-    # `immutable=1` lê só ele, sem criar arquivo nenhum. Com `-wal` presente (o
-    # gateway está no ar) os dois já existem e a leitura comum os aproveita.
+    # Read-only, and without leaving a trace: on a WAL database that nobody has
+    # open, even a reader makes SQLite create `-shm` and `-wal` next to it. Without
+    # `-wal` on disk there is nothing outside the main file to read, and
+    # `immutable=1` reads only that file, creating none. With `-wal` present (the
+    # gateway is up) both already exist and an ordinary read makes use of them.
     uri = _db_uri(db_path, "ro")
     if not os.path.exists(db_path + "-wal"):
         uri += "&immutable=1"
@@ -411,8 +415,8 @@ def db_is_usable(db_path: str) -> Tuple[bool, str]:
         if name not in columns:
             defect = f"falta a coluna provider_connections.{name}"
             break
-        # O gateway grava UUID em texto. `id INTEGER` é a marca de outro
-        # projeto com o mesmo nome de tabela.
+        # The gateway writes the UUID as text. `id INTEGER` is the mark of another
+        # project with the same table name.
         kind = columns[name].upper()
         if name == "id" and ("INT" in kind or not any(t in kind for t in ("CHAR", "CLOB", "TEXT"))):
             defect = (
@@ -429,14 +433,14 @@ def db_is_usable(db_path: str) -> Tuple[bool, str]:
     return True, ""
 
 
-# O `/healthz` responde sem sessão: a resposta vale por alguns segundos, para que
-# repeti-lo não abra o SQLite a cada pedido.
+# `/healthz` answers without a session: the answer stays valid for a few
+# seconds, so that repeating it does not open SQLite on every request.
 READINESS_TTL_SECONDS = 5.0
 _readiness: Dict[str, Tuple[float, bool]] = {}
 
 
 def db_is_ready(db_path: str) -> bool:
-    """Se o banco é deste gateway e pode ser gravado, com a resposta guardada por pouco tempo."""
+    """Whether the database is this gateway's and is writable, with the answer cached briefly."""
     now = time.monotonic()
     cached = _readiness.get(db_path)
     if cached is None or now - cached[0] >= READINESS_TTL_SECONDS:
@@ -446,7 +450,7 @@ def db_is_ready(db_path: str) -> bool:
 
 
 def detect_connection_table(conn: sqlite3.Connection) -> str:
-    """Detecta se o gateway utiliza a tabela provider_connections ou providerConnections."""
+    """Detects whether the gateway uses table provider_connections or providerConnections."""
     c = conn.cursor()
     c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name IN ('provider_connections', 'providerConnections')")
     row = c.fetchone()
@@ -456,7 +460,7 @@ def detect_connection_table(conn: sqlite3.Connection) -> str:
 
 
 def _decode_json(value: Any) -> Optional[Dict[str, Any]]:
-    """Le uma coluna JSON tolerando texto vazio, NULL e dicionario ja decodificado."""
+    """Reads a JSON column, tolerating empty text, NULL and an already decoded dictionary."""
     if isinstance(value, dict):
         return value
     if not value:
@@ -469,24 +473,24 @@ def _decode_json(value: Any) -> Optional[Dict[str, Any]]:
 
 
 def _json_is_replaceable(value: Any) -> bool:
-    """Se uma coluna JSON pode ser regravada sem perder o que o gateway pôs lá.
+    """Whether a JSON column can be rewritten without losing what the gateway put there.
 
-    Vazia, NULL ou um objeto JSON: pode. Qualquer outra coisa (texto que não é
-    JSON, uma lista, um formato que esta versão não conhece) fica como está --
-    regravar seria trocar por `{...}` um conteúdo que não foi lido.
+    Empty, NULL or a JSON object: it can. Anything else (text that is not JSON, a
+    list, a format this version does not know) stays as it is -- rewriting would
+    replace with `{...}` a content that was not read.
     """
     return not value or _decode_json(value) is not None
 
 
 def _attach_egress(conn: sqlite3.Connection, connections: List[Dict[str, Any]]) -> None:
-    """Resolve, por conexao, qual saida de rede o gateway usaria.
+    """Resolves, per connection, which network egress the gateway would use.
 
-    O vinculo vive em ``proxy_assignments`` com ``scope='account'`` e
-    ``scope_id`` igual ao id da conexao; o proxy em si esta em
-    ``proxy_registry``. Tudo em uma consulta so, e em silencio quando a
-    instalacao e antiga demais para ter essas tabelas.
+    The binding lives in ``proxy_assignments`` with ``scope='account'`` and
+    ``scope_id`` equal to the connection id; the proxy itself is in
+    ``proxy_registry``. All in a single query, and silent when the install is too
+    old to have those tables.
 
-    Somente leitura: nada aqui escreve no banco.
+    Read-only: nothing here writes to the database.
     """
     try:
         existing = {
@@ -506,8 +510,8 @@ def _attach_egress(conn: sqlite3.Connection, connections: List[Dict[str, Any]]) 
             "WHERE a.scope = 'account' AND a.scope_id IS NOT NULL "
             "ORDER BY a.position ASC"
         ):
-            # position ASC e o primeiro vence: e a saida que a rotacao entrega
-            # quando o escopo tem um unico proxy vinculado.
+            # position ASC and the first one wins: it is the egress that rotation delivers
+            # when the scope has a single bound proxy.
             bindings.setdefault(str(row[0]), str(row[1]))
 
         for c in connections:
@@ -515,15 +519,15 @@ def _attach_egress(conn: sqlite3.Connection, connections: List[Dict[str, Any]]) 
             if egress:
                 c["egressProxy"] = egress
     except sqlite3.Error:
-        # Schema mais antigo ou banco em uso por outro processo: a coluna de
-        # saida simplesmente nao aparece, sem derrubar a listagem inteira.
+        # Older schema or database in use by another process: the egress column simply
+        # does not show up, without bringing down the whole listing.
         return
 
 
 def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
-    """Carrega todas as conexões cadastradas no gateway."""
+    """Loads all connections registered in the gateway."""
     conn = get_db_connection(db_path)
-    # Ambiente ou, com ele vazio, o server.env do gateway ao lado do banco.
+    # Environment or, when it is empty, the gateway's server.env next to the database.
     key, _ = encryption_key(db_path)
     try:
         tbl = detect_connection_table(conn)
@@ -535,21 +539,21 @@ def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
             keys = r.keys()
             item = dict(r)
 
-            # Normalização de nomes de colunas relacionais
+            # Normalization of relational column names
             provider = item.get("provider", "")
             name = item.get("name") or item.get("display_name") or provider
             access_token = item.get("access_token") or item.get("accessToken")
             refresh_token = item.get("refresh_token") or item.get("refreshToken")
             api_key = item.get("api_key") or item.get("apiKey")
             expires_at = item.get("expires_at") or item.get("expiresAt")
-            # Sem default: uma coluna vazia significa "ninguém testou", não
-            # "está saudável". Inventar "active" na leitura fazia o valor voltar
-            # ao banco no fim do ciclo, e o sincronizador passava a afirmar ao
-            # gateway uma saúde que nunca mediu — o mesmo defeito de marcar
-            # "invalid" o que não conseguiu ler, só que na direção oposta.
+            # No default: an empty column means "nobody tested", not "it is healthy". Making
+            # up "active" on read made the value go back to the database at the end of the
+            # cycle, and the synchronizer started claiming to the gateway a health it never
+            # measured — the same defect as marking "invalid" what it could not read, only
+            # in the opposite direction.
             test_status = item.get("test_status") or item.get("testStatus")
 
-            # Se houver campo JSON 'data' (o formato do gateway irmao), funde os campos
+            # If there is a JSON 'data' field (the sibling gateway's format), merge the fields
             extra: Dict[str, Any] = {}
             if "data" in keys and isinstance(item["data"], str):
                 try:
@@ -564,19 +568,18 @@ def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
                 except Exception:
                     pass
 
-            # Credenciais em repouso sao cifradas pelo gateway (enc:v1). A leitura
-            # decifra com STORAGE_ENCRYPTION_KEY; o que nao decifra (sem chave,
-            # sem a biblioteca ou adulterado) volta intacto, e continua sendo
-            # tratado como "nao verificavel daqui". Nenhum caminho joga o
-            # material em log.
+            # Credentials at rest are encrypted by the gateway (enc:v1). Reading decrypts
+            # them with STORAGE_ENCRYPTION_KEY; what does not decrypt (no key, no library or
+            # tampered with) comes back intact, and is still treated as "cannot be checked
+            # from here". No path puts the material into a log.
             access_token = decrypt_if_needed(access_token, secret=key) if access_token else access_token
             refresh_token = decrypt_if_needed(refresh_token, secret=key) if refresh_token else refresh_token
             api_key = decrypt_if_needed(api_key, secret=key) if api_key else api_key
 
-            # Uma linha fora do formato (BLOB ou número onde o gateway grava
-            # texto, provedor vazio) não derruba a leitura das outras: ela sai
-            # com `defeito` preenchido e sem a credencial que não é texto, e
-            # quem consome decide -- o ciclo a pula, o --status a mostra.
+            # A row outside the format (a BLOB or number where the gateway writes text, an
+            # empty provider) does not bring down the reading of the others: it comes out
+            # with `defect` filled in and without the credential that is not text, and the
+            # consumer decides -- the cycle skips it, --status shows it.
             defect = None
             if not isinstance(provider, str) or not provider.strip():
                 defect = "provider vazio ou que não é texto"
@@ -592,7 +595,7 @@ def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
             provider = provider if isinstance(provider, str) else ""
             name = str(name) if name not in (None, "") else provider
 
-            # provider_specific_data e onde o gateway guarda baseUrl e afins.
+            # provider_specific_data is where the gateway keeps baseUrl and the like.
             specific = _decode_json(item.get("provider_specific_data")) or _decode_json(
                 extra.get("providerSpecificData")
             )
@@ -613,13 +616,12 @@ def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
                 "testStatus": test_status,
                 "isOAuth": bool(access_token or refresh_token),
                 "hasApiKey": bool(api_key),
-                # Conta que o operador desligou no gateway (is_active = 0). Sem a
-                # coluna, vale o padrão do próprio gateway: ligada.
+                # An account the operator disabled in the gateway (is_active = 0). Without the
+                # column, the gateway's own default applies: enabled.
                 "isActive": str(active).strip().lower() not in ("0", "false"),
-                # Campos de saude, projetados um a um. A linha crua do banco NAO
-                # e devolvida: ela carrega access_token, refresh_token e api_key,
-                # e qualquer consumidor que a serializasse por engano publicaria
-                # as tres coisas de uma vez.
+                # Health fields, projected one by one. The raw database row is NOT returned: it
+                # carries access_token, refresh_token and api_key, and any consumer that
+                # serialized it by mistake would publish all three at once.
                 "providerSpecificData": specific,
                 "baseUrl": (specific or {}).get("baseUrl") or (specific or {}).get("baseURL"),
                 "discoveredModels": (specific or {}).get("discoveredModels")
@@ -628,10 +630,9 @@ def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
                 "credentialState": (specific or {}).get("credentialState")
                 or extra.get("credentialState"),
                 "lastTested": item.get("last_tested") or extra.get("lastTested"),
-                # Renovar e verificar são eventos diferentes. Sem projetar este
-                # campo, "última renovação" no painel caía para o horário da
-                # última verificação e um token parado há dias parecia recém
-                # renovado a cada ciclo.
+                # Refreshing and checking are different events. Without projecting this field,
+                # "last refresh" on the dashboard fell back to the time of the last check, and a
+                # token idle for days looked freshly refreshed on every cycle.
                 "lastRefreshAt": (specific or {}).get("lastRefreshAt") or extra.get("lastRefreshAt"),
                 "lastHealthCheckAt": item.get("last_health_check_at"),
                 "rateLimitedUntil": item.get("rate_limited_until") or extra.get("rateLimitedUntil"),
@@ -642,8 +643,8 @@ def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
                 "credentialCheckedAt": (specific or {}).get("credentialCheckedAt")
                 or extra.get("credentialCheckedAt"),
                 "updatedAt": item.get("updated_at") or item.get("updatedAt"),
-                # Saida de rede: interruptores por conexao do proprio gateway.
-                # O vinculo em si vem de proxy_assignments, resolvido abaixo.
+                # Network egress: the gateway's own per-connection switches.
+                # The binding itself comes from proxy_assignments, resolved below.
                 "proxyEnabled": bool(item.get("proxy_enabled")),
                 "perKeyProxyEnabled": bool(item.get("per_key_proxy_enabled")),
                 "egressProxy": None,
@@ -656,7 +657,7 @@ def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
 
 
 def to_iso_utc(epoch_ms: int) -> str:
-    """Converte epoch em milissegundos para o ISO-8601 em UTC que o gateway grava nativamente."""
+    """Converts epoch milliseconds to the UTC ISO-8601 the gateway writes natively."""
     return (
         datetime.fromtimestamp(epoch_ms / 1000, tz=timezone.utc)
         .isoformat(timespec="milliseconds")
@@ -664,25 +665,25 @@ def to_iso_utc(epoch_ms: int) -> str:
     )
 
 
-# Estados em que o gateway estaciona a conta de propósito
-# (open-sse/utils/parkedStatus.ts, TERMINAL_TEST_STATUSES): roteamento e
-# varredura a pulam até alguém intervir. Um token renovado ou uma sonda nossa
-# não provam que o motivo acabou.
+# States in which the gateway parks the account on purpose
+# (open-sse/utils/parkedStatus.ts, TERMINAL_TEST_STATUSES): routing and the
+# sweep skip it until someone steps in. A refreshed token or a probe of ours
+# does not prove that the reason is over.
 TERMINAL_STATUSES = ("banned", "expired", "deactivated", "credits_exhausted")
 
-# O que o gateway zera junto quando ele mesmo declara a conta saudável depois de
-# renovar o token (src/lib/tokenHealthCheck.ts, getRefreshRecoveryUpdate).
-# `rate_limited_until` e `backoff_level` ficam de fora de propósito: renovar
-# prova que a credencial vale, não que a cota voltou.
+# What the gateway also resets when it declares the account healthy itself after
+# refreshing the token (src/lib/tokenHealthCheck.ts, getRefreshRecoveryUpdate).
+# `rate_limited_until` and `backoff_level` are left out on purpose: refreshing
+# proves that the credential is valid, not that the quota is back.
 ERROR_FIELDS = ("last_error", "last_error_at", "last_error_type", "last_error_source", "error_code")
 
 
 def _can_mark_active(row: Any, cols: Any) -> bool:
-    """Se gravar `test_status = 'active'` desfaz uma decisão do gateway.
+    """Whether writing `test_status = 'active'` leaves the gateway's decisions intact.
 
-    Não pode em estado terminal, nem com trava de rate limit ainda em vigor --
-    os mesmos dois casos em que o próprio gateway, ao renovar um token, deixa o
-    estado de saúde como está.
+    It must not be written in a terminal state, nor while a rate-limit lock is
+    still in force -- the same two cases in which the gateway itself, when
+    refreshing a token, leaves the health state as it is.
     """
     from .normalizer import parse_expiry_to_ms
 
@@ -706,17 +707,17 @@ def _error_after(row: Any, cols: Any, checked_at: Any) -> bool:
 def normalize_expiry_format(
     db_path: str, connection_id: str, expires_at_ms: int, *, read_value: Any = None
 ) -> bool:
-    """Regrava expires_at em ISO-8601 sem tocar nos tokens.
+    """Rewrites expires_at in ISO-8601 without touching the tokens.
 
-    A cura de formato acontecia so junto de uma renovacao bem-sucedida. Quando a
-    renovacao falha -- refresh token revogado, client_id ausente -- o epoch
-    numerico gravado como texto permanecia, e e justamente ele que o gateway
-    le com `new Date(...)` e obtem Invalid Date, desligando a propria renovacao
-    preventiva. O formato e curado de qualquer jeito.
+    The format healing only happened together with a successful refresh. When the
+    refresh fails -- revoked refresh token, missing client_id -- the numeric epoch
+    stored as text stayed, and it is precisely what the gateway reads with
+    `new Date(...)` and gets Invalid Date from, turning off its own preventive
+    refresh. The format is healed either way.
 
-    `lido` é o valor cru que o ciclo leu. Informado, a linha só é regravada se
-    ainda o contiver: se o gateway renovou o token nesse meio-tempo, a
-    expiração nova dele não é trocada pela antiga em outro formato.
+    `read_value` is the raw value the cycle read. When given, the row is only
+    rewritten if it still contains it: if the gateway refreshed the token in the
+    meantime, its new expiry is not swapped for the old one in another format.
     """
     conn = get_db_connection(db_path)
     now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
@@ -728,9 +729,9 @@ def normalize_expiry_format(
         fields = ["expires_at = ?"]
         values: List[Any] = [new_value]
         if "token_expires_at" in cols:
-            # O gateway prefere token_expires_at a expires_at. Aqui só se cura
-            # formato: a coluna recebe o mesmo ISO quando está vazia ou guarda o
-            # mesmo valor torto; uma expiração diferente é do gateway e fica.
+            # The gateway prefers token_expires_at over expires_at. Only the format is
+            # healed here: the column receives the same ISO when it is empty or holds the
+            # same crooked value; a different expiry belongs to the gateway and stays.
             fields.append(
                 "token_expires_at = CASE WHEN token_expires_at IS NULL OR token_expires_at = '' "
                 "OR token_expires_at = expires_at THEN ? ELSE token_expires_at END"
@@ -751,11 +752,11 @@ def normalize_expiry_format(
     finally:
         conn.close()
 
-# Por que update_connection devolveu False. Quem chama precisa distinguir: uma
-# chave errada é falha de configuração; uma linha que sumiu não é.
-REFUSAL_UNREADABLE = "unreadable"  # a credencial guardada não decifra com a chave em uso
-REFUSAL_MISSING = "missing"  # a linha não existe mais
-REFUSAL_CHANGED = "changed"  # o gateway regravou os tokens depois da leitura do ciclo
+# Why update_connection returned False. The caller needs to tell them apart: a
+# wrong key is a configuration failure; a row that vanished is not.
+REFUSAL_UNREADABLE = "unreadable"  # the stored credential does not decrypt with the key in use
+REFUSAL_MISSING = "missing"  # the row no longer exists
+REFUSAL_CHANGED = "changed"  # the gateway rewrote the tokens after the cycle read them
 
 
 def update_connection(
@@ -768,22 +769,22 @@ def update_connection(
     read_rows: Optional[Tuple[Optional[str], Optional[str]]] = None,
     refusal: Optional[List[str]] = None,
 ) -> bool:
-    """Atualiza as credenciais normalizadas na tabela detectada.
+    """Updates the normalized credentials in the detected table.
 
-    Devolve True só quando a linha foi gravada. Em False, `recusa` (se
-    informada) recebe o motivo, um dos valores `RECUSA_*`.
+    Returns True only when the row was written. On False, `refusal` (if given)
+    receives the reason, one of the `REFUSAL_*` values.
 
-    `lidos` é o par (access token, refresh token) que o ciclo leu com
-    `get_all_connections`. Informado, a escrita só acontece se a linha ainda
-    guardar esses dois valores: o ciclo decide sobre uma foto, e um token que o
-    gateway rotacionou depois dela não pode ser trocado pelo da foto -- em
-    provedor de refresh token de uso único isso inutiliza a conta.
+    `read_rows` is the (access token, refresh token) pair the cycle read with
+    `get_all_connections`. When given, the write only happens if the row still holds
+    those two values: the cycle decides on a snapshot, and a token the gateway
+    rotated after it cannot be swapped for the one in the snapshot -- with a
+    single-use refresh token provider that renders the account useless.
     """
     conn = get_db_connection(db_path)
     tbl = detect_connection_table(conn)
     now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-    # Um banco legado aceita valores em claro. Uma credencial já cifrada só
-    # pode ser substituída quando conseguimos validar a chave em uso.
+    # A legacy database accepts plain values. An already encrypted credential can
+    # only be replaced when we can validate the key in use.
     key, _ = encryption_key(db_path)
     access_token = encrypt(access_token, secret=key)
     refresh_token = encrypt(refresh_token, secret=key)
@@ -807,48 +808,48 @@ def update_connection(
             previous_data = (current_row["access_token"], current_row["refresh_token"])
             if not _credentials_can_be_replaced(*previous_data, secret=key):
                 return refuse(REFUSAL_UNREADABLE)
-            # Linha em claro (ou vazia) não prova chave nenhuma. Antes de cifrar
-            # com a chave em uso, ou de gravar em claro sem chave, o resto da
-            # tabela é consultado: na dúvida, não se escreve.
+            # A plain (or empty) row proves no key. Before encrypting with the key in use,
+            # or writing in plain text without a key, the rest of the table is consulted:
+            # when in doubt, do not write.
             if not any(is_encrypted(value) for value in previous_data) and _key_contradicted_by_db(
                 cursor, tbl, cols, key
             ):
                 return refuse(REFUSAL_UNREADABLE)
             if read_rows is not None:
-                # Mesma leitura de get_all_connections: decifrado quando dá,
-                # vazio e NULL equivalentes.
+                # Same read as get_all_connections: decrypted when possible,
+                # empty and NULL equivalent.
                 current_columns = tuple(
                     (decrypt_if_needed(value, secret=key) if value else None) for value in previous_data
                 )
                 if current_columns != tuple((value or None) for value in read_rows):
                     return refuse(REFUSAL_CHANGED)
-            # Tabela relacional do gateway (provider_connections).
+            # Relational table of the gateway (provider_connections).
             #
-            # expires_at é uma coluna TEXT e o gateway a lê com `new Date(...)`
-            # (src/lib/tokenHealthCheck.ts). Um epoch numérico gravado como texto
-            # vira Invalid Date -> NaN -> o health check conclui que a conexão não
-            # tem expiração conhecida e nunca renova o token preventivamente.
-            # Por isso gravamos ISO-8601, o mesmo formato nativo do gateway.
+            # expires_at is a TEXT column and the gateway reads it with `new Date(...)`
+            # (src/lib/tokenHealthCheck.ts). A numeric epoch stored as text becomes
+            # Invalid Date -> NaN -> the health check concludes that the connection has no
+            # known expiry and never refreshes the token preventively.
+            # That is why we write ISO-8601, the gateway's own native format.
             #
-            # test_status precisa ser 'active': é o único valor que o gateway
-            # trata como saudável (src/sse/services/auth.ts::clearAccountError e
-            # tokenHealthCheck.ts). 'ok' não é reconhecido e faz a conexão parecer
-            # estar em estado de erro.
+            # test_status has to be 'active': it is the only value the gateway treats as
+            # healthy (src/sse/services/auth.ts::clearAccountError and
+            # tokenHealthCheck.ts). 'ok' is not recognized and makes the connection look as
+            # if it were in an error state.
             fields = ["access_token = ?", "refresh_token = ?", "expires_at = ?"]
             values: List[Any] = [access_token, refresh_token, to_iso_utc(expires_at_ms)]
             if "token_expires_at" in cols:
-                # O gateway lê `tokenExpiresAt || expiresAt`. Com a coluna antiga
-                # no lugar ele renovava de novo a conta recém-renovada aqui.
+                # The gateway reads `tokenExpiresAt || expiresAt`. With the old column still in
+                # place it refreshed again the account just refreshed here.
                 fields.append("token_expires_at = ?")
                 values.append(to_iso_utc(expires_at_ms))
             if _can_mark_active(current_row, cols):
                 fields.append("test_status = 'active'")
-                # 'active' com o erro anterior ainda gravado é uma linha que se
-                # contradiz; o gateway zera estes campos junto.
+                # 'active' with the previous error still stored is a row that contradicts
+                # itself; the gateway clears these fields along with it.
                 fields.extend(f"{field_name} = NULL" for field_name in ERROR_FIELDS if field_name in cols)
-            # O horário da renovação vive no JSON de provider_specific_data:
-            # o schema relacional não tem coluna para ele, e sem esse carimbo o
-            # painel não distingue "renovado agora" de "apenas verificado".
+            # The refresh time lives in the provider_specific_data JSON: the relational
+            # schema has no column for it, and without this stamp the dashboard cannot tell
+            # "refreshed now" from "only checked".
             if "provider_specific_data" in cols and _json_is_replaceable(current_row["provider_specific_data"]):
                 provider_data = _decode_json(current_row["provider_specific_data"]) or {}
                 provider_data["lastRefreshAt"] = now_iso
@@ -858,7 +859,7 @@ def update_connection(
             values.extend([now_iso, connection_id])
             cursor.execute(f"UPDATE {tbl} SET {', '.join(fields)} WHERE id = ?", values)
         elif "data" in cols:
-            # Formato compatível com JSON
+            # JSON-compatible format
             cursor.execute(f"SELECT data FROM {tbl} WHERE id = ?", (connection_id,))
             row = cursor.fetchone()
             d = {}
@@ -875,9 +876,9 @@ def update_connection(
             if refresh_token:
                 d["refreshToken"] = refresh_token
             d["expiresAt"] = expires_at_ms
-            # 'active' é o valor que dispara o reset de estado de saúde no
-            # o gateway irmao (resetHealthStateOnActivation em connectionsRepo.js);
-            # 'ok' só é reconhecido pela UI e não limpa travas de erro.
+            # 'active' is the value that triggers the health state reset in the sibling
+            # gateway (resetHealthStateOnActivation in connectionsRepo.js);
+            # 'ok' is only recognized by the UI and does not clear error locks.
             d["testStatus"] = "active"
             d["lastRefreshAt"] = now_iso
             cursor.execute(
@@ -902,35 +903,35 @@ def update_connection_health(
     clear_rate_limit: bool = False,
     read_lock: Optional[str] = None,
 ) -> bool:
-    """Grava o resultado de uma sondagem, sem tocar em token nenhum.
+    """Writes the result of a probe, without touching any token.
 
-    Antes disto o provider devolvia `testStatus`, `credentialState` e o catalogo
-    descoberto, e o motor jogava tudo fora: o painel recarregava a linha antiga e
-    nunca mostrava que uma chave havia sido recusada nem que a instancia local
-    estava fora do ar.
+    Before this, the provider returned `testStatus`, `credentialState` and the
+    discovered catalog, and the engine threw it all away: the dashboard reloaded
+    the old row and never showed that a key had been refused or that the local
+    instance was down.
 
-    Só escreve em coluna que existe no banco — o schema do gateway evolui entre
-    versões, e uma instalação mais antiga não pode quebrar por causa disso.
+    It only writes to a column that exists in the database — the gateway schema
+    evolves between versions, and an older install must not break over it.
 
-    Só grava o que muda, e devolve True apenas quando regravou a linha. Um
-    veredito igual ao que já está lá não toca em nada: cada UPDATE dispara os
-    gatilhos do gateway e avança `updated_at` sem informação nova. Os carimbos
-    (`last_tested`, `credentialCheckedAt`) marcam, portanto, quando o veredito
-    mudou. `last_health_check_at` nunca é escrito: é por ele que o gateway
-    agenda a própria varredura.
+    It only writes what changes, and returns True only when it rewrote the row. A
+    verdict equal to the one already there touches nothing: every UPDATE fires the
+    gateway triggers and advances `updated_at` with no new information. The stamps
+    (`last_tested`, `credentialCheckedAt`) therefore mark when the verdict
+    changed. `last_health_check_at` is never written: the gateway schedules its own
+    sweep by it.
     One exception: a "valid" verdict confirmed after the gateway recorded an
     error is stamped again, so that it reads as the newer of the two.
 
-    Estado terminal do gateway (`ESTADOS_TERMINAIS`) não é trocado por nada
-    daqui. `trava_lida` é o `rate_limited_until` que o ciclo leu: informado, a
-    trava só sai se ainda for aquela.
+    A terminal state of the gateway (`TERMINAL_STATUSES`) is not replaced by
+    anything from here. `read_lock` is the `rate_limited_until` the cycle read: when
+    given, the lock is only removed if it is still that one.
     """
     conn = get_db_connection(db_path)
     try:
         tbl = detect_connection_table(conn)
         cursor = conn.cursor()
-        # Ler, comparar e gravar na mesma transação: o gateway escreve nesta
-        # linha a qualquer momento.
+        # Read, compare and write in the same transaction: the gateway writes to this
+        # row at any moment.
         cursor.execute("BEGIN IMMEDIATE")
         cols = {c[1] for c in cursor.execute(f"PRAGMA table_info({tbl})")}
         now_iso = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
@@ -938,7 +939,7 @@ def update_connection_health(
         if row is None:
             return False
 
-        # Coluna -> valor desejado. Só vira UPDATE o que difere do que está lá.
+        # Column -> desired value. Only what differs from what is there becomes an UPDATE.
         new_value: Dict[str, Any] = {}
         terminal = (
             "test_status" in cols
@@ -950,10 +951,10 @@ def update_connection_health(
             if allowed:
                 new_value["test_status"] = test_status
         if new_value.get("test_status") == "active":
-            # 'active' com o erro anterior ainda gravado é uma linha que se
-            # contradiz; o gateway zera estes campos junto. Quem chama costuma
-            # devolver em `last_error` o erro que leu da própria linha: ele
-            # não pode sobreviver à declaração de saúde.
+            # 'active' with the previous error still stored is a row that contradicts
+            # itself; the gateway clears these fields along with it. Callers tend to pass
+            # back in `last_error` the error they read from the row itself: it must not
+            # survive the declaration of health.
             new_value.update({field_name: None for field_name in ERROR_FIELDS if field_name in cols})
         elif last_error is not None and "last_error" in cols and not terminal:
             new_value["last_error"] = last_error or None
@@ -969,8 +970,8 @@ def update_connection_health(
                 fields.append(f"{column} = ?")
                 values.append(value)
 
-        # credentialState e o catalogo local nao tem coluna propria: vao para o
-        # JSON de provider_specific_data, preservando o que ja estava la.
+        # credentialState and the local catalog have no column of their own: they go to
+        # the provider_specific_data JSON, preserving what was already there.
         if (
             (credential_state is not None or discovered_models is not None)
             and "provider_specific_data" in cols
@@ -996,8 +997,8 @@ def update_connection_health(
                 fields.append("provider_specific_data = ?")
                 values.append(json.dumps(provider_data))
 
-        # Só um veredito de sondagem que mudou carimba last_tested; tirar uma
-        # trava vencida, logo abaixo, não é teste de coisa nenhuma.
+        # Only a probe verdict that changed stamps last_tested; removing an expired
+        # lock, just below, is not a test of anything.
         if fields and "last_tested" in cols:
             fields.append("last_tested = ?")
             values.append(now_iso)
@@ -1010,11 +1011,11 @@ def update_connection_health(
         ):
             fields.append("rate_limited_until = NULL")
 
-        # Schema de coluna JSON única (o formato que o gateway irmao usa e que
-        # este aceita em instalações migradas). Sem este ramo a sondagem
-        # era descartada inteira nessas bases: não há `test_status` nem
-        # `provider_specific_data` para receber os campos acima, e a função
-        # saía por `if not campos` como se não houvesse nada a gravar.
+        # Single JSON column schema (the format the sibling gateway uses and this one
+        # accepts in migrated installs). Without this branch the probe was thrown away
+        # entirely on those databases: there is no `test_status` or
+        # `provider_specific_data` to receive the fields above, and the function left
+        # through `if not fields` as if there were nothing to write.
         if "data" in cols and "test_status" not in cols:
             cursor.execute(f"SELECT data FROM {tbl} WHERE id = ?", (connection_id,))
             row = cursor.fetchone()
@@ -1025,11 +1026,10 @@ def update_connection_health(
                     if isinstance(loaded, dict):
                         d = loaded
                 except Exception:
-                    # Coluna corrompida ou em formato inesperado: seguimos com o
-                    # dicionário vazio e regravamos a linha com os campos de
-                    # saúde. Abortar aqui faria uma linha ilegível bloquear para
-                    # sempre a gravação da sondagem — justamente na conexão que
-                    # mais precisa ser diagnosticada.
+                    # Corrupted column or unexpected format: we go on with the empty dictionary and
+                    # rewrite the row with the health fields. Aborting here would let an unreadable
+                    # row block the probe from being written forever — precisely on the connection
+                    # that most needs diagnosing.
                     pass
             if test_status:
                 d["testStatus"] = test_status
@@ -1067,13 +1067,13 @@ def update_connection_health(
         conn.close()
 
 
-# Colunas de ``api_keys`` que o painel tem permissao de ler.
+# Columns of ``api_keys`` the dashboard is allowed to read.
 #
-# A lista existe para ser uma lista: ``SELECT *`` nesta tabela traria ``key``
-# (o segredo em claro), ``key_hash`` e ``key_prefix``. O prefixo tambem e
-# segredo -- e um pedaco do proprio token -- e por isso NAO esta aqui. Quem
-# identifica a chave na tela e o ``name``; sem nome, o ``id`` (um UUID, que nao
-# abre porta nenhuma).
+# The list exists to be a list: ``SELECT *`` on this table would bring ``key``
+# (the plain secret), ``key_hash`` and ``key_prefix``. The prefix is a secret
+# too -- it is a piece of the token itself -- and so it is NOT here. What
+# identifies the key on the screen is the ``name``; with no name, the ``id`` (a
+# UUID, which opens no door).
 SAFE_KEY_COLUMNS = (
     "id",
     "name",
@@ -1091,7 +1091,7 @@ SAFE_KEY_COLUMNS = (
     "max_requests_per_minute",
 )
 
-# Namespace do ``key_value`` onde o gateway guarda o catalogo sincronizado.
+# Namespace of ``key_value`` where the gateway stores the synced catalog.
 MODELS_NAMESPACE = "syncedAvailableModels"
 
 
@@ -1103,7 +1103,7 @@ def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
 
 
 def _json_list(value: Any) -> List[Any]:
-    """Le uma coluna JSON que deveria ser um array, tolerando lixo e NULL."""
+    """Reads a JSON column that should be an array, tolerating junk and NULL."""
     if isinstance(value, list):
         return value
     if not value:
@@ -1116,26 +1116,27 @@ def _json_list(value: Any) -> List[Any]:
 
 
 def get_all_api_keys(db_path: str) -> List[Dict[str, Any]]:
-    """Chaves virtuais emitidas pelo gateway (tabela ``api_keys``).
+    """Virtual keys issued by the gateway (``api_keys`` table).
 
-    Todo gateway da familia emite chave virtual -- e o token que o cliente
-    apresenta no lugar da credencial do provedor -- e o painel precisa mostrar
-    quais existem, ate quando valem e se ainda estao aceitas.
+    Every gateway in the family issues virtual keys -- the token the client
+    presents in place of the provider credential -- and the dashboard needs to show
+    which ones exist, until when they are valid and whether they are still
+    accepted.
 
-    Somente leitura, e somente das colunas de COLUNAS_SEGURAS_DE_CHAVE: o
-    material do token nunca sai do banco.
+    Read-only, and only the columns in SAFE_KEY_COLUMNS: the token material never
+    leaves the database.
 
-    Instalacao antiga sem a tabela devolve lista vazia, do mesmo jeito que
-    ``get_all_combos`` faz com ``combos``: o cartao aparece com o estado vazio
-    em vez de derrubar a pagina inteira.
+    An old install without the table returns an empty list, the same way
+    ``get_all_combos`` does with ``combos``: the card shows up with the empty state
+    instead of bringing down the whole page.
     """
     conn = get_db_connection(db_path)
     try:
         if not _table_exists(conn, "api_keys"):
             return []
 
-        # So pede o que a instalacao realmente tem: o schema do gateway cresce
-        # entre versoes, e uma coluna ausente faria a consulta inteira falhar.
+        # Only asks for what the install really has: the gateway schema grows between
+        # versions, and a missing column would make the whole query fail.
         present = {row[1] for row in conn.execute("PRAGMA table_info(api_keys)")}
         columns = [c for c in SAFE_KEY_COLUMNS if c in present]
         if "id" not in columns:
@@ -1151,9 +1152,8 @@ def get_all_api_keys(db_path: str) -> List[Dict[str, Any]]:
                 "expiresAt": item.get("expires_at"),
                 "revokedAt": item.get("revoked_at"),
                 "lastUsedAt": item.get("last_used_at"),
-                # Colunas ausentes viram o padrao do proprio gateway: chave
-                # ativa e nao banida. Assumir o contrario pintaria de vermelho
-                # toda chave de uma instalacao antiga.
+                # Missing columns become the gateway's own default: a key that is active and not
+                # banned. Assuming the opposite would paint every key of an old install red.
                 "isActive": bool(item["is_active"]) if item.get("is_active") is not None else True,
                 "isBanned": bool(item.get("is_banned")),
                 "modelAccessMode": item.get("model_access_mode") or "all",
@@ -1170,18 +1170,18 @@ def get_all_api_keys(db_path: str) -> List[Dict[str, Any]]:
 
 
 def get_all_registered_models(db_path: str) -> List[Dict[str, Any]]:
-    """Modelos que o gateway conhece, um por linha, com a conexao que os serve.
+    """Models the gateway knows, one per row, with the connection that serves them.
 
-    Este gateway NAO tem tabela de modelos. O catalogo que ele publica em
-    ``/v1/models`` e montado em tempo de requisicao a partir de um registro
-    estatico somado ao que cada conexao sincronizou -- e essa segunda metade, a
-    unica que descreve esta instalacao, mora em ``key_value``, no namespace
-    ``syncedAvailableModels``, com a chave no formato ``<provedor>:<id da
-    conexao>`` e um array JSON por valor.
+    This gateway does NOT have a models table. The catalog it publishes at
+    ``/v1/models`` is built at request time from a static registry plus what each
+    connection synced -- and that second half, the only one that describes this
+    install, lives in ``key_value``, in the ``syncedAvailableModels`` namespace,
+    with the key in the format ``<provider>:<connection id>`` and one JSON array
+    per value.
 
-    E dai que se le, e nao do ``/v1/models``: a rota HTTP exige uma chave de API
-    do proprio gateway, que o sincronizador nao tem e nao deveria passar a ter
-    so para desenhar uma tabela. O banco ja esta aberto aqui.
+    It is read from there, and not from ``/v1/models``: the HTTP route requires an
+    API key of the gateway itself, which the synchronizer does not have and should
+    not start having just to draw a table. The database is already open here.
     """
     conn = get_db_connection(db_path)
     try:
@@ -1192,8 +1192,8 @@ def get_all_registered_models(db_path: str) -> List[Dict[str, Any]]:
         for key, value in conn.execute(
             "SELECT key, value FROM key_value WHERE namespace = ?", (MODELS_NAMESPACE,)
         ):
-            # ``<provedor>:<id da conexao>`` -- o id e um UUID com hifens, nunca
-            # com dois-pontos, entao o primeiro separador e o unico.
+            # ``<provider>:<connection id>`` -- the id is a UUID with hyphens, never with
+            # a colon, so the first separator is the only one.
             provider, _, connection_id = str(key).partition(":")
             for entry in _json_list(value):
                 if not isinstance(entry, dict):
@@ -1218,20 +1218,20 @@ def get_all_registered_models(db_path: str) -> List[Dict[str, Any]]:
         result.sort(key=lambda m: (m["provider"].lower(), m["id"].lower()))
         return result
     except sqlite3.Error:
-        # ``key_value`` existe mas esta em uso ou em formato inesperado: o cartao
-        # cai para o estado vazio em vez de levar o painel junto.
+        # ``key_value`` exists but is in use or in an unexpected format: the card falls
+        # back to the empty state instead of taking the dashboard with it.
         return []
     finally:
         conn.close()
 
 
 def _step_target(step: Any) -> Optional[str]:
-    """Um passo de combo como texto, do jeito que o próprio gateway o nomeia.
+    """A combo step as text, the way the gateway itself names it.
 
-    Segue `getComboStepTarget` (src/lib/combos/steps.ts): o modelo de um passo
-    `model`, o nome do combo de um `combo-ref`, e `provedor/padrão` de um
-    `provider-wildcard` (padrão `*` quando ausente). Um passo antigo, gravado só
-    como texto, já é o alvo.
+    Follows `getComboStepTarget` (src/lib/combos/steps.ts): the model of a `model`
+    step, the combo name of a `combo-ref`, and `provider/pattern` of a
+    `provider-wildcard` (pattern `*` when missing). An old step, stored only as
+    text, is already the target.
     """
     if isinstance(step, str):
         return step.strip() or None
@@ -1250,7 +1250,7 @@ def _step_target(step: Any) -> Optional[str]:
 
 
 def get_all_combos(db_path: str) -> List[Dict[str, Any]]:
-    """Carrega combos cadastrados no gateway se a tabela existir."""
+    """Loads the combos registered in the gateway if the table exists."""
     conn = get_db_connection(db_path)
     try:
         cursor = conn.cursor()
@@ -1269,12 +1269,12 @@ def get_all_combos(db_path: str) -> List[Dict[str, Any]]:
                 except Exception:
                     models = []
                 if not isinstance(models, list):
-                    # NULL ou JSON que não é lista: quem consome conta e fatia.
+                    # NULL or JSON that is not a list: consumers count and slice it.
                     models = []
             else:
-                # Neste gateway não há coluna `models`: os passos ficam no JSON
-                # da coluna `data`, um objeto por passo. Lendo só a coluna, todo
-                # combo aparecia com 0 modelos.
+                # This gateway has no `models` column: the steps are in the JSON of the `data`
+                # column, one object per step. Reading only the column, every combo showed up
+                # with 0 models.
                 steps = (_decode_json(item.get("data")) or {}).get("models")
                 targets = (_step_target(step) for step in (steps if isinstance(steps, list) else []))
                 models = [target for target in targets if target]
@@ -1290,7 +1290,7 @@ def get_all_combos(db_path: str) -> List[Dict[str, Any]]:
 
 
 # ---------------------------------------------------------------------------
-# Descoberta de credenciais locais no host
+# Discovery of local credentials on the host
 # ---------------------------------------------------------------------------
 
 def email_from_id_token(token: Any) -> str:
@@ -1330,23 +1330,23 @@ def same_account(data: Dict[str, Any], email: Any, host: Dict[str, Any]) -> bool
 
 class HostDiscoveryEngine:
     """
-    Localiza e extrai credenciais de ferramentas e CLIs instaladas no host.
-    Funciona tanto executando nativamente no host quanto dentro do container
-    com o diretório montado em HOST_HOME (ex: /host).
+    Locates and extracts credentials of tools and CLIs installed on the host.
+    Works both running natively on the host and inside the container with the
+    directory mounted at HOST_HOME (e.g. /host).
     """
 
     def __init__(self, host_home: Optional[str] = None, extra_paths: Optional[List[str]] = None):
         self.host_home = self._resolve_host_home(host_home)
         self.extra_paths = extra_paths or []
-        # Pasta informada que não existe (volume não montado, caminho digitado
-        # errado): nada é descoberto, nem nos caminhos fixos do container.
+        # A given folder that does not exist (volume not mounted, mistyped path):
+        # nothing is discovered, not even in the fixed paths of the container.
         self.no_host = not os.path.isdir(self.host_home)
 
     @staticmethod
     def _resolve_host_home(override: Optional[str] = None) -> str:
-        # Um HOST_HOME informado vale como está, exista ou não. Trocar em
-        # silêncio um caminho que não existe pelo HOME do processo lia
-        # credenciais de uma pasta que o operador não indicou.
+        # A given HOST_HOME is used as is, whether it exists or not. Silently swapping
+        # a nonexistent path for the process HOME read credentials from a folder the
+        # operator did not point to.
         provided = override or os.environ.get("HOST_HOME")
         if provided:
             return provided
@@ -1367,7 +1367,7 @@ class HostDiscoveryEngine:
             return None
 
     def discover_google(self, provider: str = "") -> Optional[Dict[str, Any]]:
-        """Descobre tokens do Google Antigravity / Gemini CLI.
+        """Discovers Google Antigravity / Gemini CLI tokens.
 
         A token only works with the OAuth client of the tool that obtained it, so
         ``provider`` narrows the search to the files of that tool.
@@ -1424,7 +1424,7 @@ class HostDiscoveryEngine:
         return None
 
     def discover_claude(self) -> Optional[Dict[str, Any]]:
-        """Descobre configurações e contas do Claude Code CLI e Anthropic."""
+        """Discovers configurations and accounts of the Claude Code CLI and Anthropic."""
         settings_path = os.path.join(self.host_home, ".claude", "settings.json")
         data = self._read_json(settings_path)
         if data and isinstance(data.get("env"), dict):
@@ -1463,7 +1463,7 @@ class HostDiscoveryEngine:
         return None
 
     def discover_github(self) -> Optional[Dict[str, Any]]:
-        """Descobre credenciais do GitHub CLI e Copilot."""
+        """Discovers GitHub CLI and Copilot credentials."""
         copilot_hosts = os.path.join(self.host_home, ".config", "github-copilot", "hosts.json")
         copilot_data = self._read_json(copilot_hosts)
         if copilot_data:
@@ -1496,7 +1496,7 @@ class HostDiscoveryEngine:
         return None
 
     def discover_codex_openai(self) -> Optional[Dict[str, Any]]:
-        """Descobre credenciais OpenAI e Codex."""
+        """Discovers OpenAI and Codex credentials."""
         codex_auth = os.path.join(self.host_home, ".codex", "auth.json")
         data = self._read_json(codex_auth)
         if data:
@@ -1531,7 +1531,7 @@ class HostDiscoveryEngine:
         return None
 
     def discover_kiro(self) -> Optional[Dict[str, Any]]:
-        """Descobre credenciais AWS Kiro."""
+        """Discovers AWS Kiro credentials."""
         candidates = [
             os.path.join(self.host_home, ".kiro", "credentials"),
             os.path.join(self.host_home, ".kiro", "settings", "auth.json"),
@@ -1548,7 +1548,7 @@ class HostDiscoveryEngine:
         return None
 
     def discover_codeium(self) -> Optional[Dict[str, Any]]:
-        """Descobre configurações e chaves Codeium / Windsurf."""
+        """Discovers Codeium / Windsurf configurations and keys."""
         candidates = [
             os.path.join(self.host_home, ".codeium", "config.json"),
             os.path.join(self.host_home, ".windsurf", "auth.json"),
@@ -1563,7 +1563,7 @@ class HostDiscoveryEngine:
         return None
 
     def discover_all(self) -> Dict[str, Any]:
-        """Varre todos os provedores suportados no host."""
+        """Sweeps all supported providers on the host."""
         return {
             "google": self.discover_google(),
             "claude": self.discover_claude(),
@@ -1574,7 +1574,7 @@ class HostDiscoveryEngine:
         }
 
     def get_credential_for_provider(self, provider: str) -> Optional[Dict[str, Any]]:
-        """Busca credencial correspondente a um provedor do gateway."""
+        """Fetches the credential matching a gateway provider."""
         p_lower = provider.lower()
         if p_lower in ("antigravity", "gemini-cli", "google"):
             return self.discover_google(p_lower)
@@ -1592,11 +1592,11 @@ class HostDiscoveryEngine:
 
 
 # ---------------------------------------------------------------------------
-# Provedores: renovação, sondagem e saneamento por tipo de conexão
+# Providers: refresh, probing and cleanup per connection type
 # ---------------------------------------------------------------------------
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """O 3xx volta como erro: um token que outro endereço devolva nunca é gravado."""
+    """The 3xx comes back as an error: a token returned by another address is never written."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
@@ -1606,12 +1606,12 @@ _OPENER = urllib.request.build_opener(_NoRedirect)
 
 
 def open_without_redirect(req: urllib.request.Request, timeout: float) -> Any:
-    """O `urlopen` das renovações, sem seguir redirecionamento."""
+    """The `urlopen` of the refreshes, without following redirects."""
     return _OPENER.open(req, timeout=timeout)
 
 
 class GoogleProvider:
-    """Renovador OAuth para contas Google (Antigravity / Gemini CLI) no gateway."""
+    """OAuth refresher for Google accounts (Antigravity / Gemini CLI) in the gateway."""
 
     OAUTH_TOKEN_URL = "https://oauth2.googleapis.com/token"
 
@@ -1689,7 +1689,7 @@ class GoogleProvider:
 
 
 class GenericOAuthProvider:
-    """Monitor e sincronizador OAuth genérico do gateway (Claude, GitHub, Codex, Kiro)."""
+    """Generic OAuth monitor and synchronizer of the gateway (Claude, GitHub, Codex, Kiro)."""
 
     KNOWN_TOKEN_URLS = {
         "claude": "https://api.anthropic.com/v1/oauth/token",
@@ -1713,7 +1713,7 @@ class GenericOAuthProvider:
         now_ms = int(time.time() * 1000)
         provider = conn.get("provider", "")
 
-        # 1. Verifica se há credencial local descoberta no host
+        # 1. Checks whether there is a local credential discovered on the host
         if self.discovery:
             local = self.discovery.get_credential_for_provider(provider)
             if local and local.get("accessToken") and not same_account(conn, conn.get("email"), local):
@@ -1727,11 +1727,11 @@ class GenericOAuthProvider:
                     "expiresAt": exp_ms,
                 }
                 src = local.get("source_path", "host")
-                # Só o achado: quem grava é o motor, e só ele sabe se gravou.
+                # Only the finding: the engine is what writes, and only it knows whether it did.
                 messages.append(f"Token do host difere do gravado no gateway ({src})")
                 return True, res, messages
 
-        # 2. Avaliação de expiração
+        # 2. Expiry evaluation
         from .normalizer import parse_expiry_to_ms
         exp_ms = parse_expiry_to_ms(conn.get("expiresAt"))
         if not exp_ms:
@@ -1743,16 +1743,16 @@ class GenericOAuthProvider:
             messages.append(f"Token válido por mais {rem // 60} min ({rem}s)")
             return False, None, messages
 
-        # 3. Tentativa de refresh
+        # 3. Refresh attempt
         refresh_token = conn.get("refreshToken")
         token_url = self.KNOWN_TOKEN_URLS.get(provider.lower())
         client_id = os.environ.get(f"{provider.upper()}_CLIENT_ID")
         client_secret = os.environ.get(f"{provider.upper()}_CLIENT_SECRET")
 
         if is_encrypted(refresh_token):
-            # Ainda cifrado significa que a chave em uso não o decifrou. Mandar
-            # esse texto ao provedor só renderia uma recusa, e entregaria a um
-            # terceiro um material que não é a credencial.
+            # Still encrypted means the key in use did not decrypt it. Sending that text to
+            # the provider would only yield a refusal, and would hand a third party material
+            # that is not the credential.
             messages.append(
                 "Refresh token cifrado (enc:v1) que a chave em uso não decifra: nada foi enviado ao provedor"
             )
@@ -1783,7 +1783,7 @@ class GenericOAuthProvider:
                         exp_in = ttl_seconds(data.get("expires_in"), 3600)
                         res = {
                             "accessToken": new_tok,
-                            # Nulo ou vazio na resposta não apaga o que está em uso.
+                            # Null or empty in the response does not erase what is in use.
                             "refreshToken": data.get("refresh_token") or refresh_token,
                             "expiresAt": now_ms + (exp_in * 1000),
                         }
@@ -1797,7 +1797,7 @@ class GenericOAuthProvider:
 
 
 class ApiKeyProvider:
-    """Gerenciador e sanitizador para conexões de API Key no gateway."""
+    """Manager and sanitizer for API Key connections in the gateway."""
 
     def __init__(
         self,
@@ -1807,51 +1807,51 @@ class ApiKeyProvider:
         opener: Optional[Any] = None,
     ):
         self.discovery = discovery
-        # Desligado por padrão: montar o provider não pode gerar tráfego de saída.
+        # Off by default: building the provider must not generate outbound traffic.
         self.validate_credentials = validate_credentials
         self.validation_timeout = validation_timeout
         self.opener = opener
 
     def can_handle(self, conn: Dict[str, Any]) -> bool:
-        # Uma instancia local carrega uma chave de fachada, entao `hasApiKey`
-        # sozinho tambem casaria com ela. Como o motor consulta este provider
-        # antes do LocalProvider, o catalogo local nunca seria descoberto -- e
-        # por isso que o Ollama local aparecia sem modelo nenhum no painel.
+        # A local instance carries a facade key, so `hasApiKey` alone would match it
+        # too. Since the engine consults this provider before LocalProvider, the local
+        # catalog would never be discovered -- which is why local Ollama showed up with
+        # no model at all on the dashboard.
         return bool(conn.get("hasApiKey")) and not LocalProvider.is_local_connection(conn)
 
     def check_and_refresh(self, conn: Dict[str, Any]) -> Tuple[bool, Optional[Dict[str, Any]], List[str]]:
         messages = []
-        # `modified` decide se vale gravar; `renewed` decide se conta como
-        # renovacao no resumo do ciclo. Carimbar o horario de uma verificacao
-        # muda a linha, mas nao renovou credencial nenhuma -- e contar isso
-        # inflava o "N renovadas" do cron.
+        # `modified` decides whether it is worth writing; `renewed` decides whether it
+        # counts as a refresh in the cycle summary. Stamping the time of a check changes
+        # the row, but refreshed no credential -- and counting that inflated the cron's
+        # "N refreshed".
         modified = False
         renewed = False
         res = dict(conn)
         provider = conn.get("provider", "")
 
-        # 1. Verifica se há chave de API mais recente no host
+        # 1. Checks whether there is a newer API key on the host
         if self.discovery:
             local = self.discovery.get_credential_for_provider(provider)
             if (
                 local
                 and local.get("apiKey")
                 and local.get("apiKey") != conn.get("apiKey")
-                # Chave guardada que não se decifra não pode ser comparada:
-                # "diferente" seria sempre verdade.
+                # A stored key that cannot be decrypted cannot be compared:
+                # "different" would always be true.
                 and not is_encrypted(conn.get("apiKey"))
             ):
-                # A chave do host NÃO entra em `res`: ela não é gravada, e a sonda
-                # logo abaixo tem de testar a chave que o gateway usa. Sondar a
-                # do host gravava o veredito dela na linha do gateway e a mandava
-                # ao endereço (baseUrl) de uma conexão que nunca foi dela.
+                # The host key does NOT go into `res`: it is not written, and the probe just
+                # below has to test the key the gateway uses. Probing the host one wrote its
+                # verdict on the gateway row and sent it to the address (baseUrl) of a
+                # connection that was never its own.
                 modified = True
                 renewed = True
                 src = local.get("source_path", "host")
                 messages.append(f"Chave de API do host difere da gravada no gateway ({src})")
 
-        # 2. Pergunta ao provedor se a chave ainda é aceita. Antes daqui a conexão
-        # era declarada "operacional e ativa" sem nenhuma verificação.
+        # 2. Asks the provider whether the key is still accepted. Before this the
+        # connection was declared "operational and active" without any check.
         if self.validate_credentials:
             record = ConnectionRecord.from_row(res)
             result = check_connection(
@@ -1862,12 +1862,11 @@ class ApiKeyProvider:
 
             if result.state == STATE_VALID:
                 res["testStatus"] = "active"
-                # Um 4xx que nao seja 401/403 continua provando que a
-                # autenticacao passou -- a sonda manda corpo vazio de
-                # proposito, e o provedor so chega a reclamar do corpo depois
-                # de aceitar a chave. Dizer apenas "aceita (HTTP 400)" fazia a
-                # tela parecer errada; a frase agora explica o que o numero
-                # significa.
+                # A 4xx that is not 401/403 still proves that authentication passed -- the
+                # probe sends an empty body on purpose, and the provider only gets to
+                # complain about the body after accepting the key. Saying just "accepted
+                # (HTTP 400)" made the screen look wrong; the sentence now explains what
+                # the number means.
                 messages.append(
                     f"Autenticação aceita pelo provedor ({result.detail})"
                     if result.detail and "200" in str(result.detail)
@@ -1927,14 +1926,14 @@ class LocalProvider:
 
     @classmethod
     def is_local_connection(cls, conn: Dict[str, Any]) -> bool:
-        """Classificacao de "local" compartilhada, para os providers nao brigarem."""
+        """Shared classification of "local", so the providers do not fight over it."""
         provider = str(conn.get("provider", "")).lower()
         address = cls._base_url(conn)
         if address:
-            # Endereco declarado decide sozinho. O marcador "ollama" tambem casa
-            # com a conta hospedada em https://ollama.com/v1, e trata-la como
-            # local mandaria o sincronizador sondar um catalogo que nao existe
-            # ali, alem de tirar a conexao do caminho de validacao de chave.
+            # A declared address decides on its own. The "ollama" marker also matches the
+            # hosted account at https://ollama.com/v1, and treating it as local would send
+            # the synchronizer to probe a catalog that does not exist there, besides taking
+            # the connection off the key validation path.
             return any(host in address for host in LOCAL_HOSTS)
         # The hosted service, whatever the marker below says: with no address it
         # is the account, not an instance of this machine.
@@ -1947,7 +1946,7 @@ class LocalProvider:
     def can_handle(self, conn: Dict[str, Any]) -> bool:
         if self.is_local_connection(conn):
             return True
-        # Sem token e sem chave nao ha o que outro provider faca com a conexao.
+        # With no token and no key there is nothing another provider can do with the connection.
         return not (conn.get("isOAuth") or conn.get("hasApiKey"))
 
     def discover_models(self, base_url: str, api_key: str = "") -> Tuple[List[str], str]:
@@ -2003,8 +2002,8 @@ class LocalProvider:
                 last_error = str(e)
                 continue
 
-            # Chegar aqui significa resposta HTTP valida e JSON parseavel: o
-            # servico esta de pe, tendo modelo ou nao.
+            # Getting here means a valid HTTP response and parseable JSON: the service is
+            # up, with or without a model.
             answered = True
             models = self._extract_model_names(payload)
             if models:
@@ -2031,15 +2030,15 @@ class LocalProvider:
         return names
 
     def check_and_refresh(self, conn: Dict[str, Any]) -> Tuple[bool, Optional[Dict[str, Any]], List[str]]:
-        """Sonda a instancia local.
+        """Probes the local instance.
 
-        O primeiro elemento e a contagem de renovacao do ciclo: uma sondagem
-        nunca renova credencial, entao e sempre False. O dicionario devolvido e
-        o que deve ser gravado.
+        The first element is the refresh count of the cycle: a probe never refreshes a
+        credential, so it is always False. The returned dictionary is what has to be
+        written.
         """
         if is_encrypted(conn.get("apiKey")):
-            # A sonda manda a chave no cabeçalho Authorization. Texto cifrado
-            # não é a chave: não sai daqui, e sem a chave a sonda não prova nada.
+            # The probe sends the key in the Authorization header. Ciphertext is not the
+            # key: it does not leave this place, and without the key the probe proves nothing.
             return (
                 False,
                 None,
@@ -2063,8 +2062,8 @@ class LocalProvider:
                 [f"Local instance answered with {len(models)} model(s): {', '.join(models[:5])}"],
             )
 
-        # Erro vazio significa que a instancia respondeu com catalogo vazio --
-        # instalacao nova, sem modelo baixado. Esta no ar.
+        # An empty error means the instance answered with an empty catalog -- a new
+        # install, with no model downloaded. It is up.
         if not probe_error:
             return (
                 False,
@@ -2075,7 +2074,7 @@ class LocalProvider:
         # With no catalog response the connection is not assumed healthy: this is
         # exactly the "the local Ollama went down and nobody noticed" case.
         # "unreachable" is not a word of the gateway: it gets "error" and the kind
-        # of error, and the panel reads the probe's own verdict.
+        # of error, and the dashboard reads the probe's own verdict.
         return (
             False,
             {"testStatus": "error", "lastError": probe_error, "lastErrorType": "network_error",

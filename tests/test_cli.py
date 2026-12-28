@@ -1,4 +1,4 @@
-"""Testes unitários da CLI do OmniRTKSync."""
+"""Unit tests for the OmniRTKSync CLI."""
 
 from contextlib import redirect_stderr, redirect_stdout
 import io
@@ -14,10 +14,10 @@ from omni_rtksync.config import Settings
 
 
 def setUpModule():
-    """Nenhum teste deste modulo pode sair para a internet.
+    """No test in this module may reach the internet.
 
-    main() e print_status() montam Settings a partir do ambiente, onde a
-    validacao viva de credenciais vem ligada por padrao.
+    main() and print_status() build Settings from the environment, where live
+    credential validation is enabled by default.
     """
     os.environ["CREDENTIAL_CHECK_ENABLED"] = "0"
 
@@ -61,9 +61,9 @@ class TestOmniCLI(unittest.TestCase):
         self.temp_dir.cleanup()
 
     def test_sync_engine_once(self):
-        # validate_credentials desligado de proposito: sem isso o ciclo chama a
-        # API do provedor de verdade e o teste passa a depender da internet --
-        # foi assim que a CI quebrou antes.
+        # validate_credentials disabled on purpose: without this the cycle calls the
+        # real provider API and the test starts depending on the internet --
+        # that is how CI broke before.
         settings = Settings(
             db_path=self.db_path,
             sync_interval=300,
@@ -77,7 +77,7 @@ class TestOmniCLI(unittest.TestCase):
 
     def test_print_status(self):
         settings = Settings(db_path=self.db_path, enable_web=False, validate_credentials=False)
-        # Deve executar sem levantar exceção
+        # Must run without raising
         print_status(settings)
 
     def test_status_of_a_database_that_cannot_be_written_exits_non_zero(self):
@@ -109,9 +109,9 @@ class TestOmniCLI(unittest.TestCase):
         self.assertIn("SQLite database", stderr.getvalue())
 
     def test_one_shot_reports_that_the_gateway_has_not_created_the_database(self):
-        # Uma rodada única não espera: a espera pelo primeiro boot do gateway é
-        # do daemon (tests/test_waiting_for_gateway.py). Aqui o arquivo ausente
-        # encerra com código 1 e o motivo, e continua sem ser criado.
+        # A one-shot run does not wait: waiting for the gateway's first boot is the
+        # daemon's job (tests/test_waiting_for_gateway.py). Here the missing file ends
+        # with exit code 1 and the reason, and is still not created.
         database = Path(self.temp_dir.name) / "absent.sqlite"
         args = ["omnirtksync", "--db-path", str(database), "--once", "--no-web"]
         with patch("sys.argv", args), redirect_stdout(io.StringIO()) as stdout:

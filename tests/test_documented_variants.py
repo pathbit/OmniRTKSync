@@ -117,10 +117,10 @@ def refusals_of_the_code() -> list:
 def refusals_as_the_page_quotes_them() -> list:
     """Every refusal of `db_is_usable`, with the path replaced by the page's placeholder.
 
-    The page quotes the sentences letter for letter, with `<DB_PATH>`, `<pasta>`,
-    `<coluna>`, `<uid>` and `<dono>` in place of what changes between
-    installations. What the code returns in parentheses after "não é um banco
-    SQLite" is SQLite's own text, and the page shortens it to `(...)`.
+    The page quotes the sentences letter for letter, with `<DB_PATH>`, `<folder>`,
+    `<column>`, `<uid>` and `<owner>` in place of what changes between installations.
+    What the code returns in parentheses after "is not a SQLite database" is SQLite's
+    own text, and the page shortens it to `(...)`.
     """
     quoted = []
     with tempfile.TemporaryDirectory() as folder:
