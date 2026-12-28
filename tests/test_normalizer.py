@@ -34,10 +34,10 @@ class TestANumberThatIsNotAnInstant(unittest.TestCase):
     def test_the_parser_answers_none(self):
         from omni_rtksync.models import to_epoch_ms
 
-        for valor in (10 ** 400, -(10 ** 400), float("inf"), float("-inf"), float("nan"), "inf", "-inf", "nan", "1e999", "9" * 400):
-            with self.subTest(valor=str(valor)[:12]):
-                self.assertIsNone(parse_expiry_to_ms(valor))
-                self.assertIsNone(to_epoch_ms(valor))
+        for value in (10 ** 400, -(10 ** 400), float("inf"), float("-inf"), float("nan"), "inf", "-inf", "nan", "1e999", "9" * 400):
+            with self.subTest(value=str(value)[:12]):
+                self.assertIsNone(parse_expiry_to_ms(value))
+                self.assertIsNone(to_epoch_ms(value))
 
 
 class TestABooleanIsNotAnInstant(unittest.TestCase):
@@ -46,10 +46,10 @@ class TestABooleanIsNotAnInstant(unittest.TestCase):
     def test_the_parser_answers_none(self):
         from omni_rtksync.models import to_epoch_ms
 
-        for valor in (True, False):
-            with self.subTest(valor=valor):
-                self.assertIsNone(parse_expiry_to_ms(valor))
-                self.assertIsNone(to_epoch_ms(valor))
+        for value in (True, False):
+            with self.subTest(value=value):
+                self.assertIsNone(parse_expiry_to_ms(value))
+                self.assertIsNone(to_epoch_ms(value))
 
 
 if __name__ == "__main__":

@@ -39,7 +39,7 @@ LOCAL = {
     "baseUrl": "http://127.0.0.1:11434/v1",
     "providerSpecificData": {"baseUrl": "http://127.0.0.1:11434/v1"},
 }
-NUVEM = {
+CLOUD = {
     "id": "c-groq",
     "provider": "groq",
     "name": "Groq",
@@ -49,7 +49,7 @@ NUVEM = {
 }
 
 
-class TestLocalNaoEEngolidaPeloHandlerDeChave(unittest.TestCase):
+class TestLocalIsNotTakenByKeyHandler(unittest.TestCase):
     def test_the_api_key_handler_declines_a_local_connection(self):
         self.assertFalse(ApiKeyProvider().can_handle(LOCAL))
 
@@ -57,24 +57,24 @@ class TestLocalNaoEEngolidaPeloHandlerDeChave(unittest.TestCase):
         self.assertTrue(LocalProvider().can_handle(LOCAL))
 
     def test_a_cloud_key_still_goes_to_the_api_key_handler(self):
-        self.assertTrue(ApiKeyProvider().can_handle(NUVEM))
-        self.assertFalse(LocalProvider().can_handle(NUVEM))
+        self.assertTrue(ApiKeyProvider().can_handle(CLOUD))
+        self.assertFalse(LocalProvider().can_handle(CLOUD))
 
 
-class TestVerificacaoNaoERenovacao(unittest.TestCase):
+class TestCheckIsNotRenewal(unittest.TestCase):
     def test_a_plain_validation_does_not_count_as_a_renewal(self):
         provider = ApiKeyProvider(validate_credentials=True)
         with unittest.mock.patch(
             "omni_rtksync.gateway.check_connection",
             return_value=CheckResult(state=STATE_VALID, detail="ok", checked_at="2026-01-01T00:00:00Z"),
         ):
-            renewed, data, _ = provider.check_and_refresh(dict(NUVEM))
+            renewed, data, _ = provider.check_and_refresh(dict(CLOUD))
         self.assertFalse(renewed, "verificar chave nao e renovar chave")
         self.assertIsNotNone(data, "mas o resultado tem de ser gravado")
         self.assertEqual(data["testStatus"], "active")
 
 
-class TestCatalogoVazioNaoEQueda(unittest.TestCase):
+class TestEmptyCatalogIsNotAnOutage(unittest.TestCase):
     def test_an_instance_answering_with_no_model_is_still_up(self):
         with unittest.mock.patch.object(LocalProvider, "discover_models", return_value=([], "")):
             _, data, msgs = LocalProvider().check_and_refresh(dict(LOCAL))
@@ -88,7 +88,7 @@ class TestCatalogoVazioNaoEQueda(unittest.TestCase):
         self.assertEqual(data["credentialState"], "unreachable")
 
 
-class TestErroDoProvedorNaoValidaCredencial(unittest.TestCase):
+class TestProviderErrorDoesNotValidate(unittest.TestCase):
     def test_5xx_is_unreachable_not_valid(self):
         for status in (500, 502, 503, 504):
             with self.subTest(status=status):
@@ -98,29 +98,29 @@ class TestErroDoProvedorNaoValidaCredencial(unittest.TestCase):
         self.assertEqual(_classify(200), STATE_VALID)
 
 
-class TestEnderecoDeclaradoVenceONome(unittest.TestCase):
-    def urls_sondadas(self, provider, base_url):
-        vistas = []
+class TestDeclaredAddressBeatsName(unittest.TestCase):
+    def probed_urls(self, provider, base_url):
+        seen_views = []
 
-        def espiao(request, timeout, opener=None, spec_invalid=()):
-            vistas.append(request.full_url)
+        def spy(request, timeout, opener=None, spec_invalid=()):
+            seen_views.append(request.full_url)
             return CheckResult(state=STATE_VALID, detail="ok", checked_at="2026-01-01T00:00:00Z")
 
-        with unittest.mock.patch("omni_rtksync.credential_check._execute", side_effect=espiao):
+        with unittest.mock.patch("omni_rtksync.credential_check._execute", side_effect=spy):
             check_api_key(provider, "k", base_url=base_url)
-        return vistas
+        return seen_views
 
     def test_an_azure_openai_key_never_reaches_api_openai_com(self):
-        urls = self.urls_sondadas("azure-openai", "https://minha-org.openai.azure.com/v1")
+        urls = self.probed_urls("azure-openai", "https://minha-org.openai.azure.com/v1")
         self.assertNotIn("api.openai.com", urls[0])
         self.assertIn("minha-org.openai.azure.com", urls[0])
 
     def test_the_vendor_endpoint_is_still_used_when_no_address_is_declared(self):
-        urls = self.urls_sondadas("anthropic", None)
+        urls = self.probed_urls("anthropic", None)
         self.assertIn("api.anthropic.com", urls[0])
 
 
-class TestResultadoDaSondagemEGravado(unittest.TestCase):
+class TestProbeResultIsSaved(unittest.TestCase):
     """O motor descartava o retorno do provider; esta é a prova de que agora grava."""
 
     def setUp(self):
@@ -144,42 +144,42 @@ class TestResultadoDaSondagemEGravado(unittest.TestCase):
         con.commit()
         con.close()
 
-    def linha(self):
+    def stored_row(self):
         return get_all_connections(self.db)[0]
 
     def test_a_rejected_key_stops_being_green(self):
-        self.assertEqual(self.linha()["testStatus"], "active")
+        self.assertEqual(self.stored_row()["testStatus"], "active")
         update_connection_health(
             self.db, "c1", test_status="invalid", credential_state="invalid", last_error="HTTP 401"
         )
-        atual = self.linha()
-        self.assertEqual(atual["testStatus"], "invalid")
-        self.assertEqual(atual["credentialState"], "invalid")
-        self.assertEqual(atual["lastError"], "HTTP 401")
+        current = self.stored_row()
+        self.assertEqual(current["testStatus"], "invalid")
+        self.assertEqual(current["credentialState"], "invalid")
+        self.assertEqual(current["lastError"], "HTTP 401")
 
     def test_the_check_timestamp_feeds_the_last_renewal_column(self):
-        self.assertIsNone(self.linha()["lastTested"])
+        self.assertIsNone(self.stored_row()["lastTested"])
         # O carimbo acompanha um veredito que MUDOU a linha. Repetir o estado
-        # que já está gravado não regrava nada (tests/test_nao_desfaz_o_gateway.py).
+        # que já está gravado não regrava nada (tests/test_does_not_undo_gateway_writes.py).
         update_connection_health(self.db, "c1", test_status="invalid")
-        self.assertIsNotNone(self.linha()["lastTested"])
+        self.assertIsNotNone(self.stored_row()["lastTested"])
 
     def test_the_local_catalog_is_persisted(self):
         update_connection_health(self.db, "c1", discovered_models=["llama3.2:3b", "qwen2.5:7b"])
-        self.assertEqual(self.linha()["discoveredModels"], ["llama3.2:3b", "qwen2.5:7b"])
+        self.assertEqual(self.stored_row()["discoveredModels"], ["llama3.2:3b", "qwen2.5:7b"])
 
     def test_writing_health_never_touches_the_credential(self):
         update_connection_health(self.db, "c1", test_status="invalid", discovered_models=[])
         con = sqlite3.connect(self.db)
-        chave = con.execute("SELECT api_key FROM provider_connections WHERE id='c1'").fetchone()[0]
+        key = con.execute("SELECT api_key FROM provider_connections WHERE id='c1'").fetchone()[0]
         con.close()
-        self.assertEqual(chave, "gsk_x")
+        self.assertEqual(key, "gsk_x")
 
     def test_an_unknown_connection_reports_nothing_written(self):
         self.assertFalse(update_connection_health(self.db, "nao-existe", test_status="invalid"))
 
 
-class TestLinhaCruaNaoVaza(unittest.TestCase):
+class TestRawRowDoesNotLeak(unittest.TestCase):
     """`raw` devolvia a linha inteira do banco, com os três segredos juntos."""
 
     def setUp(self):
@@ -218,7 +218,7 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestSaidaDeRedePorConta(unittest.TestCase):
+class TestPerAccountEgress(unittest.TestCase):
     """Qual endereco de saida cada conta usa — leitura, nunca escrita.
 
     Compartilhar um unico endereco de saida entre varias contas do mesmo
@@ -266,16 +266,16 @@ class TestSaidaDeRedePorConta(unittest.TestCase):
         con.commit()
         con.close()
 
-    def por_id(self):
+    def by_id(self):
         return {c["id"]: c for c in get_all_connections(self.db)}
 
     def test_an_account_with_its_own_egress_is_reported_as_bound(self):
-        conta = self.por_id()["acc-1"]
-        self.assertEqual(conta["egressProxy"], "Saida Frankfurt")
+        account = self.by_id()["acc-1"]
+        self.assertEqual(account["egressProxy"], "Saida Frankfurt")
 
     def test_an_account_without_a_binding_reports_a_shared_egress(self):
-        conta = self.por_id()["acc-2"]
-        self.assertIsNone(conta["egressProxy"])
+        account = self.by_id()["acc-2"]
+        self.assertIsNone(account["egressProxy"])
 
     def test_an_assignment_of_another_scope_never_binds_the_account(self):
         con = sqlite3.connect(self.db)
@@ -286,17 +286,17 @@ class TestSaidaDeRedePorConta(unittest.TestCase):
         con.commit()
         con.close()
         # Escopo de provedor nao e vinculo de conta: acc-2 continua compartilhada.
-        self.assertIsNone(self.por_id()["acc-2"]["egressProxy"])
+        self.assertIsNone(self.by_id()["acc-2"]["egressProxy"])
 
     def test_reading_the_binding_writes_nothing(self):
-        antes = sqlite3.connect(self.db).execute(
+        before_check = sqlite3.connect(self.db).execute(
             "SELECT count(*) FROM proxy_assignments"
         ).fetchone()[0]
         get_all_connections(self.db)
-        depois = sqlite3.connect(self.db).execute(
+        after = sqlite3.connect(self.db).execute(
             "SELECT count(*) FROM proxy_assignments"
         ).fetchone()[0]
-        self.assertEqual(antes, depois)
+        self.assertEqual(before_check, after)
 
     def test_an_older_schema_without_the_proxy_tables_still_lists_connections(self):
         con = sqlite3.connect(self.db)
@@ -304,12 +304,12 @@ class TestSaidaDeRedePorConta(unittest.TestCase):
         con.execute("DROP TABLE proxy_registry")
         con.commit()
         con.close()
-        conexoes = get_all_connections(self.db)
-        self.assertEqual(len(conexoes), 2)
-        self.assertIsNone(conexoes[0]["egressProxy"])
+        connections = get_all_connections(self.db)
+        self.assertEqual(len(connections), 2)
+        self.assertIsNone(connections[0]["egressProxy"])
 
 
-class TestOllamaHospedadoNaoELocal(unittest.TestCase):
+class TestHostedOllamaIsNotLocal(unittest.TestCase):
     """O marcador "ollama" também casa com a conta hospedada.
 
     Tratar `https://ollama.com/v1` como local mandaria o sincronizador sondar um
@@ -317,7 +317,7 @@ class TestOllamaHospedadoNaoELocal(unittest.TestCase):
     chave — que é justamente onde ela precisa estar.
     """
 
-    HOSPEDADA = {
+    HOSTED = {
         "id": "c-nuvem", "provider": "ollama", "name": "Ollama Cloud",
         "hasApiKey": True, "apiKey": "k", "isOAuth": False,
         "baseUrl": "https://ollama.com/v1",
@@ -331,13 +331,13 @@ class TestOllamaHospedadoNaoELocal(unittest.TestCase):
     }
 
     def test_the_hosted_account_goes_to_the_api_key_handler(self):
-        self.assertFalse(LocalProvider.is_local_connection(self.HOSPEDADA))
-        self.assertTrue(ApiKeyProvider().can_handle(self.HOSPEDADA))
+        self.assertFalse(LocalProvider.is_local_connection(self.HOSTED))
+        self.assertTrue(ApiKeyProvider().can_handle(self.HOSTED))
 
     def test_the_local_instance_still_goes_to_the_local_handler(self):
         self.assertTrue(LocalProvider.is_local_connection(self.LOCAL))
         self.assertFalse(ApiKeyProvider().can_handle(self.LOCAL))
 
     def test_without_a_declared_address_the_name_still_decides(self):
-        sem_endereco = {"id": "c", "provider": "ollama", "name": "x", "hasApiKey": True}
-        self.assertTrue(LocalProvider.is_local_connection(sem_endereco))
+        without_address = {"id": "c", "provider": "ollama", "name": "x", "hasApiKey": True}
+        self.assertTrue(LocalProvider.is_local_connection(without_address))

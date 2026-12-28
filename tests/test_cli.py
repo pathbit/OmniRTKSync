@@ -82,13 +82,13 @@ class TestOmniCLI(unittest.TestCase):
 
     def test_status_of_a_database_that_cannot_be_written_exits_non_zero(self):
         settings = Settings(db_path=self.db_path, enable_web=False, validate_credentials=False)
-        saida, erros = io.StringIO(), io.StringIO()
-        with patch("omni_rtksync.cli.banco_gravavel", return_value=False), \
-                redirect_stdout(saida), redirect_stderr(erros), self.assertRaises(SystemExit) as parada:
+        output, errors = io.StringIO(), io.StringIO()
+        with patch("omni_rtksync.cli.db_is_writable", return_value=False), \
+                redirect_stdout(output), redirect_stderr(errors), self.assertRaises(SystemExit) as idle_one:
             print_status(settings)
-        self.assertEqual(parada.exception.code, 1)
-        self.assertIn("Conexões Registradas", saida.getvalue())
-        self.assertIn(self.db_path, erros.getvalue())
+        self.assertEqual(idle_one.exception.code, 1)
+        self.assertIn("Conexões Registradas", output.getvalue())
+        self.assertIn(self.db_path, errors.getvalue())
 
     def test_cli_main_status(self):
         with patch("sys.argv", ["omnirtksync", "--db-path", self.db_path, "--status"]):
@@ -110,7 +110,7 @@ class TestOmniCLI(unittest.TestCase):
 
     def test_one_shot_reports_that_the_gateway_has_not_created_the_database(self):
         # Uma rodada única não espera: a espera pelo primeiro boot do gateway é
-        # do daemon (tests/test_espera_pelo_gateway.py). Aqui o arquivo ausente
+        # do daemon (tests/test_waiting_for_gateway.py). Aqui o arquivo ausente
         # encerra com código 1 e o motivo, e continua sem ser criado.
         database = Path(self.temp_dir.name) / "absent.sqlite"
         args = ["omnirtksync", "--db-path", str(database), "--once", "--no-web"]

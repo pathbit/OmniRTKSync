@@ -92,7 +92,7 @@ class TestWebSecurity(unittest.TestCase):
         """A recusa devolve o usuario ao painel com o aviso, nao uma pagina de erro crua."""
         status, location = result
         self.assertEqual(status, 303)
-        self.assertIn("tom=danger", location)
+        self.assertIn("tone=danger", location)
 
     def assertAccepted(self, result):
         status, _ = result
@@ -103,29 +103,29 @@ class TestWebSecurity(unittest.TestCase):
     def test_cross_site_post_is_rejected(self):
         """O Basic Auth vai junto num POST de outro site; sem esta barreira daria para
         trocar a senha do painel a partir de uma pagina maliciosa."""
-        self.assertRejected(self.post("/acoes/idioma", {"Sec-Fetch-Site": "cross-site"}))
+        self.assertRejected(self.post("/actions/language", {"Sec-Fetch-Site": "cross-site"}))
 
     def test_same_site_post_is_rejected(self):
         """Subdominio tambem e outra origem."""
-        self.assertRejected(self.post("/acoes/idioma", {"Sec-Fetch-Site": "same-site"}))
+        self.assertRejected(self.post("/actions/language", {"Sec-Fetch-Site": "same-site"}))
 
     def test_cross_origin_by_origin_header_is_rejected(self):
         """Navegador antigo, sem Sec-Fetch-Site: cai na comparacao de Origin com Host."""
-        self.assertRejected(self.post("/acoes/idioma", {"Origin": "http://site-malicioso.example"}))
+        self.assertRejected(self.post("/actions/language", {"Origin": "http://site-malicioso.example"}))
 
     def test_same_origin_post_is_accepted(self):
-        self.assertAccepted(self.post("/acoes/idioma", {"Sec-Fetch-Site": "same-origin"}))
+        self.assertAccepted(self.post("/actions/language", {"Sec-Fetch-Site": "same-origin"}))
 
     def test_direct_navigation_is_accepted(self):
         """Sec-Fetch-Site: none e a navegacao digitada na barra de enderecos."""
-        self.assertAccepted(self.post("/acoes/idioma", {"Sec-Fetch-Site": "none"}))
+        self.assertAccepted(self.post("/actions/language", {"Sec-Fetch-Site": "none"}))
 
     def test_matching_origin_is_accepted(self):
-        self.assertAccepted(self.post("/acoes/idioma", {"Origin": self.base_url}))
+        self.assertAccepted(self.post("/actions/language", {"Origin": self.base_url}))
 
     def test_non_browser_client_is_accepted(self):
         """curl e scripts nao mandam nenhum dos dois cabecalhos e nao tem sessao a sequestrar."""
-        self.assertAccepted(self.post("/acoes/idioma"))
+        self.assertAccepted(self.post("/actions/language"))
 
     def test_csrf_guard_also_covers_the_json_endpoints(self):
         self.assertRejected(
@@ -137,14 +137,14 @@ class TestWebSecurity(unittest.TestCase):
         valor inesperado do navegador recusar um POST legitimo do proprio painel."""
         self.assertRejected(
             self.post(
-                "/acoes/idioma",
+                "/actions/language",
                 {"Origin": "http://site-malicioso.example", "Sec-Fetch-Site": "same-origin"},
             )
         )
 
     def test_a_matching_origin_wins_over_an_unexpected_fetch_site(self):
         self.assertAccepted(
-            self.post("/acoes/idioma", {"Origin": self.base_url, "Sec-Fetch-Site": "valor-inesperado"})
+            self.post("/actions/language", {"Origin": self.base_url, "Sec-Fetch-Site": "valor-inesperado"})
         )
 
     # --- Vazamento de segredo ----------------------------------------------
@@ -242,16 +242,16 @@ class TestSecurityHeadersOnEveryResponse(unittest.TestCase):
     Content-Security-Policy em resposta nenhuma.
     """
 
-    OBRIGATORIOS = (
+    REQUIRED_HEADERS = (
         "Referrer-Policy",
         "X-Content-Type-Options",
         "X-Frame-Options",
         "Content-Security-Policy",
     )
 
-    def headers_de(self, path, autenticado=True):
+    def headers_of(self, path, authenticated=True):
         req = urllib.request.Request(f"{self.base_url}{path}")
-        if autenticado:
+        if authenticated:
             raw = base64.b64encode(b"admin:senha-de-teste").decode()
             req.add_header("Authorization", f"Basic {raw}")
         opener = urllib.request.build_opener(NoRedirect)
@@ -262,28 +262,28 @@ class TestSecurityHeadersOnEveryResponse(unittest.TestCase):
             return e.headers
 
     def test_the_dashboard_carries_every_header(self):
-        headers = self.headers_de("/")
-        for nome in self.OBRIGATORIOS:
-            self.assertIsNotNone(headers.get(nome), f"{nome} ausente em /")
+        headers = self.headers_of("/")
+        for name in self.REQUIRED_HEADERS:
+            self.assertIsNotNone(headers.get(name), f"{name} ausente em /")
 
     def test_the_401_body_carries_every_header(self):
         """E o corpo que o navegador exibe quando se aperta ESC: tem de estar protegido."""
-        headers = self.headers_de("/", autenticado=False)
-        for nome in self.OBRIGATORIOS:
-            self.assertIsNotNone(headers.get(nome), f"{nome} ausente no 401")
+        headers = self.headers_of("/", authenticated=False)
+        for name in self.REQUIRED_HEADERS:
+            self.assertIsNotNone(headers.get(name), f"{name} ausente no 401")
 
     def test_the_credentials_updated_page_carries_every_header(self):
-        headers = self.headers_de("/credenciais-atualizadas", autenticado=False)
-        for nome in self.OBRIGATORIOS:
-            self.assertIsNotNone(headers.get(nome), f"{nome} ausente no aviso")
+        headers = self.headers_of("/credentials-updated", authenticated=False)
+        for name in self.REQUIRED_HEADERS:
+            self.assertIsNotNone(headers.get(name), f"{name} ausente no aviso")
 
     def test_the_json_endpoint_carries_every_header(self):
-        headers = self.headers_de("/api/status")
-        for nome in self.OBRIGATORIOS:
-            self.assertIsNotNone(headers.get(nome), f"{nome} ausente em /api/status")
+        headers = self.headers_of("/api/status")
+        for name in self.REQUIRED_HEADERS:
+            self.assertIsNotNone(headers.get(name), f"{name} ausente em /api/status")
 
     def test_the_policy_allows_exactly_the_origins_the_page_uses(self):
-        csp = self.headers_de("/").get("Content-Security-Policy")
+        csp = self.headers_of("/").get("Content-Security-Policy")
         # Bootstrap e os icones vem do jsDelivr; as fontes, do Google.
         self.assertIn("https://cdn.jsdelivr.net", csp)
         self.assertIn("https://fonts.gstatic.com", csp)
@@ -295,9 +295,9 @@ class TestSecurityHeadersOnEveryResponse(unittest.TestCase):
 
     def test_no_header_is_emitted_twice(self):
         """O helper nao pode duplicar um cabecalho que a rota ja tenha enviado."""
-        headers = self.headers_de("/")
-        for nome in self.OBRIGATORIOS:
-            self.assertEqual(len(headers.get_all(nome) or []), 1, f"{nome} duplicado")
+        headers = self.headers_of("/")
+        for name in self.REQUIRED_HEADERS:
+            self.assertEqual(len(headers.get_all(name) or []), 1, f"{name} duplicado")
 
 
 if __name__ == "__main__":

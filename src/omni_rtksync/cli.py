@@ -11,7 +11,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Tuple
 
 from .config import Settings
-from .identidade import NOME_DO_GATEWAY, NOME_DO_PRODUTO
+from .identity import GATEWAY_NAME, PRODUCT_NAME
 from .credential_check import (
     STATE_INVALID,
     STATE_UNSUPPORTED,
@@ -20,16 +20,17 @@ from .credential_check import (
     check_oauth_token,
     looks_encrypted,
 )
+from . import legacy
 from .logs import get_logger, setup_logging
 from .models import ConnectionRecord
 from .cron import CronScheduler
 from .gateway import (
-    RECUSA_ALTERADA,
-    RECUSA_ILEGIVEL,
-    banco_ainda_nao_criado,
-    banco_gravavel,
-    banco_utilizavel,
-    chave_de_cifra,
+    REFUSAL_CHANGED,
+    REFUSAL_UNREADABLE,
+    db_not_created_yet,
+    db_is_writable,
+    db_is_usable,
+    encryption_key,
     get_all_combos,
     get_all_connections,
     is_encrypted,
@@ -38,7 +39,7 @@ from .gateway import (
     update_connection_health,
 )
 from .gateway import HostDiscoveryEngine
-from .normalizer import parse_expiry_to_ms, segundos_de_validade
+from .normalizer import parse_expiry_to_ms, ttl_seconds
 from .gateway import ApiKeyProvider, GenericOAuthProvider, GoogleProvider, LocalProvider, same_account
 from .web import start_web_server
 
@@ -46,8 +47,8 @@ from .web import start_web_server
 # Prefixos que descrevem falha. Emitir tudo em INFO fazia com que
 # LOG_LEVEL=WARNING escondesse justamente os eventos que motivaram o log
 # persistente: quem sobe o nível para reduzir ruído perdia toda falha.
-PREFIXOS_DE_ERRO = {"FALHA", "ERRO", "ERROR", "FAILURE"}
-PREFIXOS_DE_AVISO = {"AVISO", "WARN", "WARNING"}
+ERROR_PREFIXES = {"FAILURE", "ERROR", *legacy.ERROR_TAGS}
+WARNING_PREFIXES = {"WARNING", "WARN", *legacy.WARNING_TAGS}
 
 
 def log_msg(prefix: str, text: str):
@@ -57,38 +58,38 @@ def log_msg(prefix: str, text: str):
     como INFO.
     """
     logger = get_logger()
-    alvo = str(prefix).upper()
+    target = str(prefix).upper()
     # The logger writes the level itself: a tag that repeats it says nothing.
-    mensagem = text if alvo in ("INFO", "ERROR", "WARNING") else f"[{prefix}] {text}"
-    if alvo in PREFIXOS_DE_ERRO:
-        logger.error(mensagem)
-    elif alvo in PREFIXOS_DE_AVISO:
-        logger.warning(mensagem)
+    message = text if target in ("INFO", "ERROR", "WARNING") else f"[{prefix}] {text}"
+    if target in ERROR_PREFIXES:
+        logger.error(message)
+    elif target in WARNING_PREFIXES:
+        logger.warning(message)
     else:
-        logger.info(mensagem)
+        logger.info(message)
 
 
 # Toda recusa por chave tem a mesma causa e o mesmo conserto. O conserto errado
 # -- inventar uma chave nova num volume que já tem dados -- deixa o próprio
 # gateway sem conseguir ler o que ele gravou, e por isso a frase o proíbe.
-ORIENTACAO_DA_CHAVE = (
+KEY_GUIDANCE = (
     "STORAGE_ENCRYPTION_KEY precisa ser a chave do próprio gateway: copie o valor de "
     "server.env ou .env (na pasta do banco); nunca defina um valor novo num volume que já tem dados"
 )
 
 
-def explica_recusa(recusa: List[str]) -> Tuple[str, str]:
+def explain_refusal(refusal: List[str]) -> Tuple[str, str]:
     """Prefixo de log e frase para uma escrita que `update_connection` recusou."""
-    if RECUSA_ILEGIVEL in recusa:
-        return "FALHA", (
+    if REFUSAL_UNREADABLE in refusal:
+        return "FAILURE", (
             "Nada foi gravado: a credencial guardada não pôde ser decifrada com a chave em uso. "
-            + ORIENTACAO_DA_CHAVE
+            + KEY_GUIDANCE
         )
-    if RECUSA_ALTERADA in recusa:
+    if REFUSAL_CHANGED in refusal:
         # Não é falha: o gateway renovou ou trocou o token depois da leitura
         # deste ciclo, e o valor dele é o mais novo.
-        return "AVISO", "O gateway alterou esta conexão durante o ciclo: nada foi gravado"
-    return "AVISO", "Nada foi gravado: a conexão não existe mais no banco do gateway"
+        return "WARNING", "O gateway alterou esta conexão durante o ciclo: nada foi gravado"
+    return "WARNING", "Nada foi gravado: a conexão não existe mais no banco do gateway"
 
 
 class OmniSyncEngine:
@@ -101,16 +102,16 @@ class OmniSyncEngine:
         # Último motivo de recusa do banco já registrado: o agendador repete o
         # ciclo a cada poucos minutos, e a mesma frase em todo ciclo afogaria o
         # log sem dizer nada novo.
-        self._recusa_registrada = ""
+        self._logged_refusal = ""
         # Origem da chave de cifra já anunciada (None = ainda não anunciou).
-        self._origem_da_chave = None
+        self._key_source = None
         self.discovery = HostDiscoveryEngine(
             host_home=settings.host_home,
             extra_paths=settings.credential_paths,
         )
-        if self.discovery.sem_host:
+        if self.discovery.no_host:
             log_msg(
-                "AVISO",
+                "WARNING",
                 f"HOST_HOME aponta para {self.discovery.host_home}, que não existe: "
                 "nenhuma credencial do host será descoberta",
             )
@@ -134,7 +135,7 @@ class OmniSyncEngine:
             return self._sync_all_locked()
 
     def _sync_all_locked(self):
-        if banco_ainda_nao_criado(self.settings.db_path):
+        if db_not_created_yet(self.settings.db_path):
             # O gateway cria o banco ao ser usado pela primeira vez. Ate la,
             # o arquivo nao existir e o estado NORMAL de uma stack recem
             # subida -- nao uma falha. Relatar como erro pintava o painel de
@@ -149,23 +150,23 @@ class OmniSyncEngine:
         # Antes de ler ou gravar qualquer coisa: o arquivo e mesmo o banco deste
         # gateway? Um storage.sqlite de outro projeto tem a mesma tabela com
         # outros tipos, e um ciclo contra ele regrava o que nao entende.
-        utilizavel, motivo = banco_utilizavel(self.settings.db_path)
-        if not utilizavel:
-            if motivo != self._recusa_registrada:
-                log_msg("FALHA", f"{motivo} Ciclo ignorado: nada foi gravado.")
-                self._recusa_registrada = motivo
-            return {"success": False, "error": motivo,
+        usable, reason = db_is_usable(self.settings.db_path)
+        if not usable:
+            if reason != self._logged_refusal:
+                log_msg("FAILURE", f"{reason} Ciclo ignorado: nada foi gravado.")
+                self._logged_refusal = reason
+            return {"success": False, "error": reason,
                     "total_connections": 0, "total": 0, "refreshed": 0, "normalized": 0,
-                    "combos_synced": 0, "details": [], "errors": [motivo],
+                    "combos_synced": 0, "details": [], "errors": [reason],
                     "timestamp": datetime.now(timezone.utc).isoformat()}
-        self._recusa_registrada = ""
+        self._logged_refusal = ""
 
         # De onde veio a chave de cifra, uma vez (e de novo se a origem mudar:
         # o gateway grava o server.env no primeiro boot). O valor nunca vai a log.
-        _, origem = chave_de_cifra(self.settings.db_path)
-        if origem != self._origem_da_chave:
-            log_msg("INFO", f"Chave de cifra do armazenamento (enc:v1): origem = {origem}")
-            self._origem_da_chave = origem
+        _, origin = encryption_key(self.settings.db_path)
+        if origin != self._key_source:
+            log_msg("INFO", f"Chave de cifra do armazenamento (enc:v1): origem = {origin}")
+            self._key_source = origin
 
         conns = get_all_connections(self.settings.db_path)
         log_msg("INFO", f"Inspecionando {len(conns)} conexões no gateway ({self.settings.db_path})...")
@@ -173,8 +174,8 @@ class OmniSyncEngine:
         refreshed = 0
         normalized = 0
         now_ms = int(time.time() * 1000)
-        detalhes: List[Dict[str, Any]] = []
-        erros: List[str] = []
+        details: List[Dict[str, Any]] = []
+        errors: List[str] = []
 
         for c in conns:
             provider = c["provider"]
@@ -182,13 +183,13 @@ class OmniSyncEngine:
             name = c["name"]
             # O histórico da tela consome esta lista. Sem ela, todo ciclo bem
             # sucedido aparecia com log vazio e "nenhum ciclo executado ainda".
-            detalhe: Dict[str, Any] = {
+            detail: Dict[str, Any] = {
                 "id": cid,
                 "provider": provider,
                 "name": name,
                 "actions": [],
             }
-            detalhes.append(detalhe)
+            details.append(detail)
 
             # Conta desligada no gateway (is_active = 0) fica como está: nada
             # de renovar, sondar ou curar o que o operador tirou de uso.
@@ -198,11 +199,11 @@ class OmniSyncEngine:
 
             # Linha fora do formato do gateway: o leitor já disse o que há de
             # errado. Não se renova, não se sonda e não se grava em cima dela.
-            if c.get("defeito"):
-                nota = f"Linha fora do formato esperado ({c['defeito']}): conexão ignorada, nada foi gravado"
-                log_msg("FALHA", f"[{provider} · {name}] {nota}")
-                detalhe["actions"].append(nota)
-                erros.append(f"[{provider} · {name}] {nota}")
+            if c.get("defect"):
+                issue_note = f"Linha fora do formato esperado ({c['defect']}): conexão ignorada, nada foi gravado"
+                log_msg("FAILURE", f"[{provider} · {name}] {issue_note}")
+                detail["actions"].append(issue_note)
+                errors.append(f"[{provider} · {name}] {issue_note}")
                 continue
 
             # Uma conexão que não dá para tratar não pode custar o ciclo das
@@ -213,42 +214,42 @@ class OmniSyncEngine:
                 # Date para o gateway; se a renovação falhar — refresh token
                 # revogado, client credentials ausentes — o valor ilegível
                 # permanecia para sempre justamente no caso em que mais importa.
-                bruto_expiracao = str(c.get("expiresAt") or "")
-                if bruto_expiracao.isdigit():
-                    exp_curado = parse_expiry_to_ms(c.get("expiresAt"))
-                    if exp_curado and normalize_expiry_format(
-                        self.settings.db_path, cid, exp_curado, lido=bruto_expiracao
+                raw_expiry = str(c.get("expiresAt") or "")
+                if raw_expiry.isdigit():
+                    healed_expiry = parse_expiry_to_ms(c.get("expiresAt"))
+                    if healed_expiry and normalize_expiry_format(
+                        self.settings.db_path, cid, healed_expiry, read_value=raw_expiry
                     ):
                         normalized += 1
-                        nota = "expires_at normalizado para ISO-8601"
-                        log_msg("STATUS", f"[{provider} · {name}] {nota}")
-                        detalhe["actions"].append(nota)
+                        issue_note = "expires_at normalizado para ISO-8601"
+                        log_msg("STATUS", f"[{provider} · {name}] {issue_note}")
+                        detail["actions"].append(issue_note)
 
                 # Trava de rate limit vencida sai antes de qualquer ramo: a janela
                 # do provedor reabriu, e isso vale para conexão OAuth, de chave ou
                 # local. Deixar a limpeza dentro de um único ramo mantinha a marca
                 # gravada — e a conexão amarela — em todos os outros.
-                trava = parse_expiry_to_ms(c.get("rateLimitedUntil"))
-                if trava is not None and trava <= int(time.time() * 1000):
+                disabled_attr = parse_expiry_to_ms(c.get("rateLimitedUntil"))
+                if disabled_attr is not None and disabled_attr <= int(time.time() * 1000):
                     # Só sai a trava que foi lida: se o gateway gravou outra desde
                     # então, ela é mais nova do que a decisão deste ciclo.
                     if update_connection_health(
-                        self.settings.db_path, cid, clear_rate_limit=True, trava_lida=c.get("rateLimitedUntil")
+                        self.settings.db_path, cid, clear_rate_limit=True, read_lock=c.get("rateLimitedUntil")
                     ):
-                        nota = "Trava de rate limit vencida removida"
+                        issue_note = "Trava de rate limit vencida removida"
                     else:
-                        nota = "O gateway alterou a trava de rate limit durante o ciclo: nada foi removido"
-                    log_msg("STATUS", f"[{provider} · {name}] {nota}")
-                    detalhe["actions"].append(nota)
+                        issue_note = "O gateway alterou a trava de rate limit durante o ciclo: nada foi removido"
+                    log_msg("STATUS", f"[{provider} · {name}] {issue_note}")
+                    detail["actions"].append(issue_note)
 
                 # 1. Google / Antigravity OAuth
                 if provider in ("antigravity", "gemini-cli"):
                     # A login on the host counts for its own account only.
                     local = self.google_provider.read_local_credential(provider)
                     if local and not same_account(c, c.get("email"), local):
-                        nota = "The login found on this host is not this account's: not applied"
-                        log_msg("INFO", f"[{provider} · {name}] {nota}")
-                        detalhe["actions"].append(nota)
+                        issue_note = "The login found on this host is not this account's: not applied"
+                        log_msg("INFO", f"[{provider} · {name}] {issue_note}")
+                        detail["actions"].append(issue_note)
                         local = None
                     ref_tok = c.get("refreshToken")
                     if not ref_tok and local:
@@ -268,33 +269,33 @@ class OmniSyncEngine:
                         # essa recusa marcava de vermelho, no painel do próprio
                         # gateway, uma conta que ninguém chegou a testar.
                         if looks_encrypted(c.get("accessToken")):
-                            nota = "Token cifrado em repouso pelo gateway: não verificável daqui"
-                            log_msg("INFO", f"[{provider} · {name}] {nota}")
-                            detalhe["actions"].append(nota)
-                            veredito = CheckResult(
+                            issue_note = "Token cifrado em repouso pelo gateway: não verificável daqui"
+                            log_msg("INFO", f"[{provider} · {name}] {issue_note}")
+                            detail["actions"].append(issue_note)
+                            verdict = CheckResult(
                                 state=STATE_UNSUPPORTED,
                                 detail="Access token is encrypted at rest by the gateway",
                             )
                         else:
-                            veredito = check_oauth_token(
+                            verdict = check_oauth_token(
                                 str(c.get("accessToken")), timeout=self.settings.validation_timeout
                             )
 
-                        if veredito.state == STATE_INVALID:
-                            nota = f"Token de acesso RECUSADO pelo Google ({veredito.detail})"
-                            log_msg("FALHA", f"[{provider} · {name}] {nota}")
-                            detalhe["actions"].append(nota)
+                        if verdict.state == STATE_INVALID:
+                            issue_note = f"Token de acesso RECUSADO pelo Google ({verdict.detail})"
+                            log_msg("FAILURE", f"[{provider} · {name}] {issue_note}")
+                            detail["actions"].append(issue_note)
                             update_connection_health(
                                 self.settings.db_path,
                                 cid,
                                 test_status="error",
-                                credential_state=veredito.state,
-                                last_error=f"Access token rejected by Google ({veredito.detail})",
+                                credential_state=verdict.state,
+                                last_error=f"Access token rejected by Google ({verdict.detail})",
                                 last_error_type="upstream_auth_error",
                             )
                             # Recusado é motivo para renovar agora, não daqui a pouco.
                             rem_sec = 0
-                        elif veredito.state == STATE_VALID:
+                        elif verdict.state == STATE_VALID:
                             # Gravar só o resultado da sonda deixava para trás o
                             # `test_status='invalid'` de uma falha anterior, que não
                             # caduca sozinho. 'active' é o único valor que o
@@ -304,20 +305,20 @@ class OmniSyncEngine:
                                 self.settings.db_path,
                                 cid,
                                 test_status="active",
-                                credential_state=veredito.state,
+                                credential_state=verdict.state,
                             )
 
                     if rem_sec <= self.settings.refresh_margin or not c.get("accessToken"):
                         if is_encrypted(ref_tok):
                             # Ainda cifrado: a chave em uso não o decifrou. O texto
                             # cifrado não é o refresh token e não sai daqui.
-                            nota = (
+                            issue_note = (
                                 "Refresh token cifrado (enc:v1) que a chave em uso não decifra: "
-                                "nada foi enviado ao provedor. " + ORIENTACAO_DA_CHAVE
+                                "nada foi enviado ao provedor. " + KEY_GUIDANCE
                             )
-                            log_msg("FALHA", f"[{provider} · {name}] {nota}")
-                            detalhe["actions"].append(nota)
-                            erros.append(f"[{provider} · {name}] {nota}")
+                            log_msg("FAILURE", f"[{provider} · {name}] {issue_note}")
+                            detail["actions"].append(issue_note)
+                            errors.append(f"[{provider} · {name}] {issue_note}")
                         elif ref_tok:
                             # Antigravity and Gemini CLI are two OAuth clients.
                             env_prefix = provider.upper().replace("-", "_")
@@ -364,9 +365,9 @@ class OmniSyncEngine:
                                 # token guardado e anunciaria uma renovação.
                                 ok, err = False, "resposta do provedor sem access_token"
                             if ok and resp:
-                                exp_in = segundos_de_validade(resp.get("expires_in"), 3599)
+                                exp_in = ttl_seconds(resp.get("expires_in"), 3599)
                                 new_exp_ms = now_ms + (exp_in * 1000)
-                                recusa: List[str] = []
+                                refusal: List[str] = []
                                 # Só conta e anuncia o que foi de fato gravado.
                                 if update_connection(
                                     self.settings.db_path,
@@ -376,24 +377,24 @@ class OmniSyncEngine:
                                     # já estava em uso, nunca um vazio por cima dele.
                                     refresh_token=resp.get("refresh_token") or ref_tok,
                                     expires_at_ms=new_exp_ms,
-                                    lidos=(c.get("accessToken"), c.get("refreshToken")),
-                                    recusa=recusa,
+                                    read_rows=(c.get("accessToken"), c.get("refreshToken")),
+                                    refusal=refusal,
                                 ):
                                     refreshed += 1
-                                    detalhe["actions"].append(f"OAuth renovado ({exp_in}s)")
-                                    log_msg("SUCESSO", f"[{provider} · {name}] OAuth renovado com sucesso ({exp_in}s)")
+                                    detail["actions"].append(f"OAuth renovado ({exp_in}s)")
+                                    log_msg("SUCCESS", f"[{provider} · {name}] OAuth renovado com sucesso ({exp_in}s)")
                                 else:
-                                    prefixo, nota = explica_recusa(recusa)
-                                    log_msg(prefixo, f"[{provider} · {name}] {nota}")
-                                    detalhe["actions"].append(nota)
-                                    if prefixo == "FALHA":
-                                        erros.append(f"[{provider} · {name}] {nota}")
+                                    prefix, issue_note = explain_refusal(refusal)
+                                    log_msg(prefix, f"[{provider} · {name}] {issue_note}")
+                                    detail["actions"].append(issue_note)
+                                    if prefix == "FAILURE":
+                                        errors.append(f"[{provider} · {name}] {issue_note}")
                                 continue
                             else:
-                                nota = f"Erro ao renovar OAuth: {err}"
-                                log_msg("FALHA", f"[{provider} · {name}] {nota}")
-                                detalhe["actions"].append(nota)
-                                erros.append(f"[{provider} · {name}] {nota}")
+                                issue_note = f"Erro ao renovar OAuth: {err}"
+                                log_msg("FAILURE", f"[{provider} · {name}] {issue_note}")
+                                detail["actions"].append(issue_note)
+                                errors.append(f"[{provider} · {name}] {issue_note}")
                     else:
                         log_msg("OK", f"[{provider} · {name}] Token válido por mais {rem_sec // 60} min")
                     continue
@@ -403,9 +404,9 @@ class OmniSyncEngine:
                     mod, data, notes = self.oauth_provider.check_and_refresh(c, margin_seconds=self.settings.refresh_margin)
                     for note in notes:
                         log_msg("STATUS", f"[{provider} · {name}] {note}")
-                        detalhe["actions"].append(note)
+                        detail["actions"].append(note)
                     if mod and data:
-                        recusa = []
+                        refusal = []
                         # `update_connection` devolve False quando não grava. Ignorar
                         # o retorno fazia o log dizer "atualizadas" e "N renovadas"
                         # em toda passada, com o banco intacto.
@@ -415,26 +416,26 @@ class OmniSyncEngine:
                             access_token=data["accessToken"],
                             refresh_token=data.get("refreshToken", c.get("refreshToken", "")),
                             expires_at_ms=data.get("expiresAt", now_ms + 3600000),
-                            lidos=(c.get("accessToken"), c.get("refreshToken")),
-                            recusa=recusa,
+                            read_rows=(c.get("accessToken"), c.get("refreshToken")),
+                            refusal=refusal,
                         ):
                             refreshed += 1
-                            detalhe["actions"].append("Credenciais OAuth atualizadas")
-                            log_msg("SUCESSO", f"[{provider} · {name}] Credenciais OAuth atualizadas no storage.sqlite")
+                            detail["actions"].append("Credenciais OAuth atualizadas")
+                            log_msg("SUCCESS", f"[{provider} · {name}] Credenciais OAuth atualizadas no storage.sqlite")
                         else:
-                            prefixo, nota = explica_recusa(recusa)
-                            log_msg(prefixo, f"[{provider} · {name}] {nota}")
-                            detalhe["actions"].append(nota)
-                            if prefixo == "FALHA":
-                                erros.append(f"[{provider} · {name}] {nota}")
+                            prefix, issue_note = explain_refusal(refusal)
+                            log_msg(prefix, f"[{provider} · {name}] {issue_note}")
+                            detail["actions"].append(issue_note)
+                            if prefix == "FAILURE":
+                                errors.append(f"[{provider} · {name}] {issue_note}")
                     continue
 
                 # 3. Provedores de API Key (Groq, Mistral, OpenRouter, Gemini, OpenAI, etc.)
                 if self.api_provider.can_handle(c):
-                    renovou, data, notes = self.api_provider.check_and_refresh(c)
+                    renewed, data, notes = self.api_provider.check_and_refresh(c)
                     for note in notes:
                         log_msg("STATUS", f"[{provider} · {name}] {note}")
-                        detalhe["actions"].append(note)
+                        detail["actions"].append(note)
                     if data:
                         # O resultado da sondagem tem de ir para o banco. Sem isto o
                         # painel recarregava a linha antiga e uma chave recusada
@@ -450,13 +451,13 @@ class OmniSyncEngine:
                             # qualquer tipo de conexao. Repetir a decisao aqui so
                             # duplicaria a regra em um unico ramo.
                         )
-                    if renovou:
+                    if renewed:
                         # Este sincronizador não grava chave de API no banco do
                         # gateway. Contar isto como renovação e dizer "sincronizada
                         # no storage.sqlite" anunciava uma escrita que nunca houve.
-                        nota = "A chave de API do host não foi gravada: este sincronizador não escreve chaves de API"
-                        log_msg("AVISO", f"[{provider} · {name}] {nota}")
-                        detalhe["actions"].append(nota)
+                        issue_note = "A chave de API do host não foi gravada: este sincronizador não escreve chaves de API"
+                        log_msg("WARNING", f"[{provider} · {name}] {issue_note}")
+                        detail["actions"].append(issue_note)
                     continue
 
                 # 4. Provedores Locais (Ollama, proxies locais)
@@ -464,7 +465,7 @@ class OmniSyncEngine:
                     _, data, notes = self.local_provider.check_and_refresh(c)
                     for note in notes:
                         log_msg("STATUS", f"[{provider} · {name}] {note}")
-                        detalhe["actions"].append(note)
+                        detail["actions"].append(note)
                     if data:
                         update_connection_health(
                             self.settings.db_path,
@@ -482,22 +483,22 @@ class OmniSyncEngine:
                 # Banco travado ou ilegível não é defeito desta linha: vale para
                 # todas, e quem chamou o ciclo sabe relatar.
                 raise
-            except Exception as erro:
+            except Exception as error:
                 # Só o tipo: a mensagem de uma exceção pode citar o valor que a
                 # causou, e aqui os valores são credenciais.
-                nota = f"Conexão ignorada neste ciclo: erro inesperado ao tratá-la ({type(erro).__name__})"
-                log_msg("FALHA", f"[{provider} · {name}] {nota}")
-                detalhe["actions"].append(nota)
-                erros.append(f"[{provider} · {name}] {nota}")
+                issue_note = f"Conexão ignorada neste ciclo: erro inesperado ao tratá-la ({type(error).__name__})"
+                log_msg("FAILURE", f"[{provider} · {name}] {issue_note}")
+                detail["actions"].append(issue_note)
+                errors.append(f"[{provider} · {name}] {issue_note}")
 
         return {
-            "success": not erros,
+            "success": not errors,
             "total": len(conns),
             "refreshed": refreshed,
             "normalized": normalized,
             # O histórico por execução da tela lê estes dois campos.
-            "details": detalhes,
-            "errors": erros,
+            "details": details,
+            "errors": errors,
         }
 
 
@@ -510,15 +511,15 @@ STATUS_MARKERS = {
 }
 
 def print_status(settings: Settings):
-    utilizavel, motivo = banco_utilizavel(settings.db_path)
-    if not utilizavel:
-        print(f"[ERRO] {motivo}", file=sys.stderr)
+    usable, reason = db_is_usable(settings.db_path)
+    if not usable:
+        print(f"[ERROR] {reason}", file=sys.stderr)
         sys.exit(1)
     try:
         conns = get_all_connections(settings.db_path)
         combos = get_all_combos(settings.db_path)
     except Exception as e:
-        print(f"[ERRO] Erro ao consultar banco SQLite ({settings.db_path}): {e}", file=sys.stderr)
+        print(f"[ERROR] Erro ao consultar banco SQLite ({settings.db_path}): {e}", file=sys.stderr)
         sys.exit(1)
 
     print("\n" + "=" * 74)
@@ -531,12 +532,12 @@ def print_status(settings: Settings):
     print("  " + "-" * 72)
 
     for c in conns:
-        tipo = "OAuth 2.0" if c["isOAuth"] else ("API Key" if c["hasApiKey"] else "Outro")
+        kind = "OAuth 2.0" if c["isOAuth"] else ("API Key" if c["hasApiKey"] else "Outro")
         state = ConnectionRecord.from_row(c).health_status
-        print(f"  {str(c['provider']):<16} {str(c['name'])[:25]:<26} {tipo:<10} "
+        print(f"  {str(c['provider']):<16} {str(c['name'])[:25]:<26} {kind:<10} "
               f"{STATUS_MARKERS.get(state, '[ERROR]')} {state}")
-        if c.get("defeito"):
-            print(f"      [!] linha fora do formato esperado: {c['defeito']}")
+        if c.get("defect"):
+            print(f"      [!] linha fora do formato esperado: {c['defect']}")
 
     if combos:
         print(f"\n[*] Combos Cadastrados ({len(combos)}):")
@@ -546,8 +547,8 @@ def print_status(settings: Settings):
     print("\n" + "=" * 74 + "\n")
 
     # Listou, mas nenhum ciclo consegue gravar: sair com 0 escondia isso de um script.
-    if not banco_gravavel(settings.db_path):
-        print(f"[ERRO] O banco pode ser lido, mas não gravado por este usuário: {settings.db_path}. "
+    if not db_is_writable(settings.db_path):
+        print(f"[ERROR] O banco pode ser lido, mas não gravado por este usuário: {settings.db_path}. "
               "Nenhum ciclo conclui; ajuste `user:` para o uid do gateway.", file=sys.stderr)
         sys.exit(1)
 
@@ -558,7 +559,7 @@ def run_daemon(settings: Settings):
 
     def handle_signal(sig, frame):
         nonlocal running
-        print(f"\n[!] Sinal {sig} recebido. Encerrando {NOME_DO_PRODUTO}...", flush=True)
+        print(f"\n[!] Sinal {sig} recebido. Encerrando {PRODUCT_NAME}...", flush=True)
         running = False
 
     signal.signal(signal.SIGINT, handle_signal)
@@ -584,7 +585,7 @@ def run_daemon(settings: Settings):
     cron_scheduler = CronScheduler(
         sync_callback=engine.sync_all,
         interval_seconds=settings.cron_interval,
-        name=f"{NOME_DO_PRODUTO}-CronScheduler",
+        name=f"{PRODUCT_NAME}-CronScheduler",
     )
 
     if settings.enable_web:
@@ -611,10 +612,10 @@ def run_daemon(settings: Settings):
         time.sleep(1)
 
     cron_scheduler.stop()
-    print(f"[*] {NOME_DO_PRODUTO} encerrado.", flush=True)
+    print(f"[*] {PRODUCT_NAME} encerrado.", flush=True)
 
 
-def aviso_de_recuperacao(arquivo: str, valor: str) -> str:
+def recovery_notice(file_path: str, value: str) -> str:
     """Modelo de log (um %s, o caminho) que diz onde ler a credencial de recuperacao gerada.
 
     O arquivo e relido antes de a linha sair: quando a pasta nao aceita escrita
@@ -623,11 +624,11 @@ def aviso_de_recuperacao(arquivo: str, valor: str) -> str:
     arquivo que nunca foi criado o manda atras do que nao existe.
     """
     try:
-        with open(arquivo, encoding="utf-8") as gravado:
-            salvo = gravado.read().strip() == valor
+        with open(file_path, encoding="utf-8") as stored:
+            saved = stored.read().strip() == value
     except OSError:
-        salvo = False
-    if salvo:
+        saved = False
+    if saved:
         return (
             "[AUTH] Credencial de recuperacao gerada para o usuario 'admin'. Leia com: "
             "docker exec <container> cat %s  (ou fixe a sua com DASHBOARD_RECOVERY_HASH)"
@@ -643,10 +644,10 @@ def aviso_de_recuperacao(arquivo: str, valor: str) -> str:
 def main():
     parser = argparse.ArgumentParser(
         prog="omnirtksync",
-        description=f"{NOME_DO_PRODUTO} · {NOME_DO_GATEWAY} Universal Token & Connection Sync",
+        description=f"{PRODUCT_NAME} · {GATEWAY_NAME} Universal Token & Connection Sync",
     )
-    parser.add_argument("--db-path", dest="db_path", help=f"Caminho para o storage.sqlite do {NOME_DO_GATEWAY}")
-    parser.add_argument("--status", action="store_true", help=f"Exibe status das conexões do {NOME_DO_GATEWAY} e sai")
+    parser.add_argument("--db-path", dest="db_path", help=f"Caminho para o storage.sqlite do {GATEWAY_NAME}")
+    parser.add_argument("--status", action="store_true", help=f"Exibe status das conexões do {GATEWAY_NAME} e sai")
     parser.add_argument("--once", action="store_true", help="Executa uma rodada única de sincronização e sai")
     parser.add_argument("--daemon", action="store_true", help="Executa em modo daemon perpétuo")
     parser.add_argument("--interval", type=int, help="Intervalo de checagem em segundos (padrão: 300)")
@@ -681,8 +682,8 @@ def main():
     # apenas no arquivo com modo 0600, e o log diz onde encontra-lo.
     recovery_hash, generated_now = settings.ensure_recovery_hash()
     if generated_now and recovery_hash:
-        arquivo_de_recuperacao = settings.get_recovery_file_path()
-        logger.warning(aviso_de_recuperacao(arquivo_de_recuperacao, recovery_hash), arquivo_de_recuperacao)
+        recovery_file = settings.get_recovery_file_path()
+        logger.warning(recovery_notice(recovery_file, recovery_hash), recovery_file)
 
     if args.interval:
         settings.sync_interval = args.interval
@@ -708,9 +709,9 @@ def main():
         # Uma rodada única não espera o gateway: banco ausente, ilegível ou de
         # outro projeto encerra com código 1 e o motivo, sem abrir o arquivo
         # para escrita. A espera pelo primeiro boot vale só para o daemon.
-        utilizavel, motivo = banco_utilizavel(settings.db_path)
-        if not utilizavel:
-            print(f"[ERROR] Could not read or update the SQLite database: {motivo}", file=sys.stderr)
+        usable, reason = db_is_usable(settings.db_path)
+        if not usable:
+            print(f"[ERROR] Could not read or update the SQLite database: {reason}", file=sys.stderr)
             raise SystemExit(1)
         engine = OmniSyncEngine(settings)
         try:
@@ -724,7 +725,7 @@ def main():
         if res.get("waiting_for_gateway"):
             print("[*] Waiting for the gateway to create its database.")
             return
-        print(f"[*] Sincronização do {NOME_DO_GATEWAY} concluída: {res.get('total', 0)} conexões inspecionadas, {res.get('refreshed', 0)} renovadas.")
+        print(f"[*] Sincronização do {GATEWAY_NAME} concluída: {res.get('total', 0)} conexões inspecionadas, {res.get('refreshed', 0)} renovadas.")
         return
 
     run_daemon(settings)

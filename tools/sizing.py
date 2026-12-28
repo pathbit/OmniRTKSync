@@ -20,7 +20,7 @@ MEASUREMENT_COMMAND = (
     "./.venv/bin/python tools/measure_agent_usage.py --until 2026-09-13T00:00:00Z"
 )
 PROFILES = {
-    "mediana": {"rate_per_hour": 194, "billable_input": 4178, "output": 706, "total_input": 88353},
+    "median": {"rate_per_hour": 194, "billable_input": 4178, "output": 706, "total_input": 88353},
     "p90": {"rate_per_hour": 343, "billable_input": 8227, "output": 1361, "total_input": 303214},
 }
 
@@ -90,6 +90,6 @@ for label, profile in PROFILES.items():
 
 print("\n\n### folga da rajada contra UMA licenca de API no tier Start (1000 rpm)")
 for size in TEAM_SIZES:
-    _, rpm, _, _ = burst_demand(size, DEFAULT_CONCURRENCY, PROFILES["mediana"])
+    _, rpm, _, _ = burst_demand(size, DEFAULT_CONCURRENCY, PROFILES["median"])
     print(f"{size:>2} devs, c={DEFAULT_CONCURRENCY} -> pico exigido {rpm:6.0f} rpm; "
           f"Start cobre {math.floor(1000 / rpm)}x a demanda")

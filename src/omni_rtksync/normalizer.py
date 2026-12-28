@@ -5,22 +5,22 @@ from typing import Any, Optional
 
 
 # O maior prazo aceito ao pé da letra: um ano. Access token dura horas ou dias.
-_MAIOR_VALIDADE_SEGUNDOS = 366 * 24 * 60 * 60
+_MAX_TTL_SECONDS = 366 * 24 * 60 * 60
 
 
-def segundos_de_validade(valor: Any, padrao: int) -> int:
+def ttl_seconds(value: Any, default: int) -> int:
     """O `expires_in` que o provedor mandou, número ou texto numérico; sem valor que sirva, o `padrao`.
 
     Um valor ruim não pode custar os tokens que vieram junto: há provedor que
     troca o refresh token a cada renovação, e o anterior deixa de valer.
     """
-    if isinstance(valor, bool):
-        return padrao
+    if isinstance(value, bool):
+        return default
     try:
-        segundos = int(float(valor))
+        seconds = int(float(value))
     except (TypeError, ValueError, OverflowError):
-        return padrao
-    return segundos if 0 < segundos <= _MAIOR_VALIDADE_SEGUNDOS else padrao
+        return default
+    return seconds if 0 < seconds <= _MAX_TTL_SECONDS else default
 
 
 def parse_expiry_to_ms(val: Any) -> Optional[int]:
@@ -43,8 +43,8 @@ def parse_expiry_to_ms(val: Any) -> Optional[int]:
         if not val:
             return None
         try:
-            num = float(val)
-            return int(num * 1000) if num < 1e11 else int(num)
+            number = float(val)
+            return int(number * 1000) if number < 1e11 else int(number)
         except (ValueError, OverflowError):
             pass
 

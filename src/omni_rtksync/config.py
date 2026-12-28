@@ -15,13 +15,13 @@ from .auth import (
     verify_credentials,
     is_recovery_credential,
 )
-from .fronteira import le_nomes_permitidos, le_proxies_confiaveis
+from .boundary import parse_allowed_hosts, parse_trusted_proxies
 
 
 # Pasta .gemini do HOME do processo dentro do container (ele roda como root):
 # candidata fixa da descoberta, ao lado de HOST_HOME. Tem nome para que a suite
 # de testes a aponte para uma pasta temporaria em vez de ler a de quem a roda.
-PASTA_GEMINI_DO_CONTAINER = "/root/.gemini"
+CONTAINER_GEMINI_DIR = "/root/.gemini"
 
 
 def load_dotenv(dotenv_path: str = ".env") -> None:
@@ -234,7 +234,7 @@ class Settings:
             os.path.join(host_home, ".config", "antigravity", "jetski-standalone-oauth-token"),
             # O caminho fixo e o HOME do processo dentro do container: com um
             # HOST_HOME informado que nao existe, ele tambem nao e lido.
-            os.path.join(PASTA_GEMINI_DO_CONTAINER, "jetski-standalone-oauth-token")
+            os.path.join(CONTAINER_GEMINI_DIR, "jetski-standalone-oauth-token")
             if os.path.isdir(host_home)
             else "",
         ]
@@ -292,6 +292,6 @@ class Settings:
             not in ("0", "false", "no"),
             validation_timeout=float(os.environ.get("CREDENTIAL_CHECK_TIMEOUT", "8")),
             dashboard_auth_from_env=auth_from_env,
-            trusted_proxies=le_proxies_confiaveis(os.environ.get("TRUSTED_PROXIES", "")),
-            allowed_hosts=le_nomes_permitidos(os.environ.get("ALLOWED_HOSTS", "")),
+            trusted_proxies=parse_trusted_proxies(os.environ.get("TRUSTED_PROXIES", "")),
+            allowed_hosts=parse_allowed_hosts(os.environ.get("ALLOWED_HOSTS", "")),
         )

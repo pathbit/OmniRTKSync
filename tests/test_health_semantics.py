@@ -26,30 +26,30 @@ from omni_rtksync.models import ConnectionRecord
 from omni_rtksync.render import render_refresh_reason
 
 
-def agora_mais(segundos: int) -> str:
+def now_plus(seconds: int) -> str:
     """Timestamp ISO deslocado a partir de agora."""
-    return (datetime.now(timezone.utc) + timedelta(seconds=segundos)).isoformat().replace(
+    return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).isoformat().replace(
         "+00:00", "Z"
     )
 
 
-def conexao(**dados) -> ConnectionRecord:
+def connection(**data) -> ConnectionRecord:
     base = {"id": "c1", "provider": "groq", "name": "Teste"}
-    base.update(dados)
+    base.update(data)
     return ConnectionRecord(id="c1", provider=base["provider"], name=base["name"], data=base)
 
 
-class TestTravaDeRateLimitVencida(unittest.TestCase):
+class TestExpiredRateLimitLock(unittest.TestCase):
     def test_a_hold_still_in_the_future_keeps_the_connection_limited(self):
-        c = conexao(apiKey="gsk_x", hasApiKey=True, rateLimitedUntil=agora_mais(600))
+        c = connection(apiKey="gsk_x", hasApiKey=True, rateLimitedUntil=now_plus(600))
         self.assertTrue(c.rate_limit_active)
         self.assertEqual(c.health_status, "rate_limited")
 
     def test_an_expired_hold_releases_the_connection(self):
-        c = conexao(
+        c = connection(
             apiKey="gsk_x",
             hasApiKey=True,
-            rateLimitedUntil=agora_mais(-600),
+            rateLimitedUntil=now_plus(-600),
             credentialState="valid",
         )
         self.assertFalse(c.rate_limit_active, "a janela do provedor ja reabriu")
@@ -60,18 +60,18 @@ class TestTravaDeRateLimitVencida(unittest.TestCase):
         )
 
     def test_an_epoch_in_milliseconds_is_understood_too(self):
-        futuro = int((time.time() + 600) * 1000)
-        self.assertTrue(conexao(apiKey="k", hasApiKey=True, rateLimitedUntil=futuro).rate_limit_active)
-        passado = int((time.time() - 600) * 1000)
-        self.assertFalse(conexao(apiKey="k", hasApiKey=True, rateLimitedUntil=passado).rate_limit_active)
+        future = int((time.time() + 600) * 1000)
+        self.assertTrue(connection(apiKey="k", hasApiKey=True, rateLimitedUntil=future).rate_limit_active)
+        past = int((time.time() - 600) * 1000)
+        self.assertFalse(connection(apiKey="k", hasApiKey=True, rateLimitedUntil=past).rate_limit_active)
 
     def test_no_hold_at_all_is_not_a_hold(self):
-        self.assertFalse(conexao(apiKey="k", hasApiKey=True).rate_limit_active)
+        self.assertFalse(connection(apiKey="k", hasApiKey=True).rate_limit_active)
 
 
-class TestLocalNaoSondadaNaoAlegaSaude(unittest.TestCase):
+class TestUnprobedLocalClaimsNoHealth(unittest.TestCase):
     def test_a_brand_new_local_connection_is_not_checked_yet(self):
-        c = conexao(provider="ollama", baseUrl="http://127.0.0.1:11434/v1")
+        c = connection(provider="ollama", baseUrl="http://127.0.0.1:11434/v1")
         self.assertEqual(
             c.health_status,
             "not_checked",
@@ -79,21 +79,21 @@ class TestLocalNaoSondadaNaoAlegaSaude(unittest.TestCase):
         )
 
     def test_a_probed_local_connection_is_active(self):
-        c = conexao(provider="ollama", baseUrl="http://127.0.0.1:11434/v1", testStatus="active")
+        c = connection(provider="ollama", baseUrl="http://127.0.0.1:11434/v1", testStatus="active")
         self.assertEqual(c.health_status, "active")
 
     def test_a_local_instance_that_did_not_answer_is_unknown(self):
-        c = conexao(provider="ollama", baseUrl="http://127.0.0.1:11434/v1", testStatus="unreachable")
+        c = connection(provider="ollama", baseUrl="http://127.0.0.1:11434/v1", testStatus="unreachable")
         self.assertEqual(c.health_status, "unknown")
 
 
-class TestCarimboDoGatewayVale(unittest.TestCase):
+class TestGatewayStampCounts(unittest.TestCase):
     def test_an_oauth_connection_the_gateway_rejected_is_invalid(self):
-        c = conexao(
+        c = connection(
             provider="github",
             accessToken="tok",
             isOAuth=True,
-            expiresAt=agora_mais(7200),
+            expiresAt=now_plus(7200),
             testStatus="invalid",
         )
         self.assertEqual(
@@ -106,11 +106,11 @@ class TestCarimboDoGatewayVale(unittest.TestCase):
         # `test_status` guarda o ultimo erro do gateway e nao caduca sozinho.
         # Depois que a sonda viva aprova a credencial, insistir no carimbo
         # antigo repetia, ao contrario, a contradicao entre tela e banco.
-        c = conexao(
+        c = connection(
             provider="github",
             accessToken="tok",
             isOAuth=True,
-            expiresAt=agora_mais(7200),
+            expiresAt=now_plus(7200),
             testStatus="invalid",
             credentialState="valid",
         )
@@ -121,30 +121,30 @@ class TestCarimboDoGatewayVale(unittest.TestCase):
         )
 
     def test_a_healthy_oauth_connection_is_still_active(self):
-        c = conexao(
+        c = connection(
             provider="github",
             accessToken="tok",
             isOAuth=True,
-            expiresAt=agora_mais(7200),
+            expiresAt=now_plus(7200),
             testStatus="active",
         )
         self.assertEqual(c.health_status, "active")
 
 
-class TestPainelNaoContradizOBanco(unittest.TestCase):
+class TestDashboardMatchesTheDatabase(unittest.TestCase):
     def test_an_empty_catalog_is_not_reported_as_unreachable(self):
-        c = conexao(
+        c = connection(
             provider="ollama",
             baseUrl="http://127.0.0.1:11434/v1",
             testStatus="active",
             discoveredModels=[],
         )
-        frase = render_refresh_reason(c, refresh_margin=900, lang="pt")
-        self.assertNotIn("não respondeu", frase)
-        self.assertIn("nenhum modelo", frase)
+        sentence = render_refresh_reason(c, refresh_margin=900, lang="pt")
+        self.assertNotIn("não respondeu", sentence)
+        self.assertIn("nenhum modelo", sentence)
 
     def test_an_instance_that_really_did_not_answer_still_says_so(self):
-        c = conexao(
+        c = connection(
             provider="ollama",
             baseUrl="http://127.0.0.1:11434/v1",
             testStatus="unreachable",
@@ -153,7 +153,7 @@ class TestPainelNaoContradizOBanco(unittest.TestCase):
         self.assertIn("não respondeu", render_refresh_reason(c, refresh_margin=900, lang="pt"))
 
 
-class TestPersistenciaNoSchemaJson(unittest.TestCase):
+class TestPersistenceInJsonSchema(unittest.TestCase):
     """Bases com coluna `data` única perdiam a sondagem inteira."""
 
     def setUp(self):
@@ -170,7 +170,7 @@ class TestPersistenciaNoSchemaJson(unittest.TestCase):
                 "c1",
                 "groq",
                 "Teste",
-                json.dumps({"apiKey": "gsk_x", "rateLimitedUntil": agora_mais(-60)}),
+                json.dumps({"apiKey": "gsk_x", "rateLimitedUntil": now_plus(-60)}),
                 "2026-01-01",
                 "2026-01-01",
             ),
@@ -178,12 +178,12 @@ class TestPersistenciaNoSchemaJson(unittest.TestCase):
         conn.commit()
         conn.close()
 
-    def ler(self):
+    def read(self):
         conn = sqlite3.connect(self.db)
         conn.row_factory = sqlite3.Row
-        linha = conn.execute("SELECT data FROM providerConnections WHERE id='c1'").fetchone()
+        row = conn.execute("SELECT data FROM providerConnections WHERE id='c1'").fetchone()
         conn.close()
-        return json.loads(linha["data"])
+        return json.loads(row["data"])
 
     def test_the_probe_result_reaches_a_json_schema_database(self):
         ok = update_connection_health(
@@ -195,7 +195,7 @@ class TestPersistenciaNoSchemaJson(unittest.TestCase):
             clear_rate_limit=True,
         )
         self.assertTrue(ok, "a sondagem tem de ser gravada tambem neste schema")
-        d = self.ler()
+        d = self.read()
         self.assertEqual(d["testStatus"], "invalid")
         self.assertEqual(d["credentialState"], "invalid")
         self.assertEqual(d["lastError"], "401 do provedor")
@@ -204,16 +204,16 @@ class TestPersistenciaNoSchemaJson(unittest.TestCase):
 
     def test_the_existing_content_is_preserved(self):
         update_connection_health(self.db, "c1", test_status="active")
-        self.assertEqual(self.ler()["apiKey"], "gsk_x", "gravar saude nao pode apagar a credencial")
+        self.assertEqual(self.read()["apiKey"], "gsk_x", "gravar saude nao pode apagar a credencial")
 
     def test_the_renewal_stamps_its_own_timestamp(self):
         update_connection(self.db, "c1", "novo-token", "novo-refresh", int(time.time() * 1000))
-        d = self.ler()
+        d = self.read()
         self.assertIn("lastRefreshAt", d, "renovar e verificar sao eventos diferentes")
         self.assertEqual(d["accessToken"], "novo-token")
 
 
-class TestCarimboDeRenovacaoNoSchemaRelacional(unittest.TestCase):
+class TestRefreshStampInRelationalSchema(unittest.TestCase):
     def setUp(self):
         self.dir = tempfile.mkdtemp()
         self.db = os.path.join(self.dir, "storage.sqlite")
@@ -245,17 +245,17 @@ class TestCarimboDeRenovacaoNoSchemaRelacional(unittest.TestCase):
         update_connection(self.db, "c1", "token-novo", "refresh-novo", int(time.time() * 1000))
         conn = sqlite3.connect(self.db)
         conn.row_factory = sqlite3.Row
-        linha = conn.execute("SELECT * FROM provider_connections WHERE id='c1'").fetchone()
+        row = conn.execute("SELECT * FROM provider_connections WHERE id='c1'").fetchone()
         conn.close()
-        especifico = json.loads(linha["provider_specific_data"])
-        self.assertIn("lastRefreshAt", especifico)
+        provider_data = json.loads(row["provider_specific_data"])
+        self.assertIn("lastRefreshAt", provider_data)
         self.assertEqual(
-            especifico["baseUrl"], "https://x.example", "o endereço declarado nao pode ser perdido"
+            provider_data["baseUrl"], "https://x.example", "o endereço declarado nao pode ser perdido"
         )
-        self.assertEqual(linha["access_token"], "token-novo")
+        self.assertEqual(row["access_token"], "token-novo")
 
 
-class TestTravaVencidaSaiNoCicloReal(unittest.TestCase):
+class TestExpiredLockIsClearedByRealCycle(unittest.TestCase):
     """A limpeza vale para qualquer conexão, não só para as de chave de API.
 
     O primeiro corte tratava a trava dentro do ramo de chave de API. Uma
@@ -283,9 +283,9 @@ class TestTravaVencidaSaiNoCicloReal(unittest.TestCase):
                 "tok",
                 "ref",
                 None,
-                agora_mais(7200),
+                now_plus(7200),
                 "active",
-                agora_mais(-7200),  # trava vencida há duas horas
+                now_plus(-7200),  # trava vencida há duas horas
                 None,
                 None,
                 None,
@@ -296,7 +296,7 @@ class TestTravaVencidaSaiNoCicloReal(unittest.TestCase):
         conn.commit()
         conn.close()
 
-    def trava_gravada(self):
+    def stored_lock(self):
         conn = sqlite3.connect(self.db)
         v = conn.execute("SELECT rate_limited_until FROM provider_connections WHERE id='c1'").fetchone()[0]
         conn.close()
@@ -306,11 +306,11 @@ class TestTravaVencidaSaiNoCicloReal(unittest.TestCase):
         from omni_rtksync.cli import OmniSyncEngine
         from omni_rtksync.config import Settings
 
-        self.assertIsNotNone(self.trava_gravada())
-        motor = OmniSyncEngine(Settings(db_path=self.db, enable_web=False, validate_credentials=False))
-        motor.sync_all()
+        self.assertIsNotNone(self.stored_lock())
+        engine = OmniSyncEngine(Settings(db_path=self.db, enable_web=False, validate_credentials=False))
+        engine.sync_all()
         self.assertIsNone(
-            self.trava_gravada(),
+            self.stored_lock(),
             "a janela do provedor reabriu ha duas horas; a marca tinha de sair",
         )
 
@@ -319,10 +319,10 @@ if __name__ == "__main__":
     unittest.main()
 
 
-class TestFraseDaSondagem(unittest.TestCase):
+class TestProbeSentence(unittest.TestCase):
     """Um 400 prova que a autenticação passou; a frase tem de dizer isso."""
 
-    def mensagens(self, estado, detalhe):
+    def messages(self, state, detail):
         import unittest.mock
         from omni_rtksync.credential_check import CheckResult
         from omni_rtksync.gateway import ApiKeyProvider
@@ -330,7 +330,7 @@ class TestFraseDaSondagem(unittest.TestCase):
         provider = ApiKeyProvider(validate_credentials=True)
         with unittest.mock.patch(
             "omni_rtksync.gateway.check_connection",
-            return_value=CheckResult(state=estado, detail=detalhe, checked_at="2026-01-01T00:00:00Z"),
+            return_value=CheckResult(state=state, detail=detail, checked_at="2026-01-01T00:00:00Z"),
         ):
             _, _, msgs = provider.check_and_refresh(
                 {"id": "c1", "provider": "groq", "name": "T", "apiKey": "gsk_a"}
@@ -340,13 +340,13 @@ class TestFraseDaSondagem(unittest.TestCase):
     def test_a_plain_200_reads_as_a_clean_acceptance(self):
         from omni_rtksync.credential_check import STATE_VALID
 
-        m = " ".join(self.mensagens(STATE_VALID, "HTTP 200"))
+        m = " ".join(self.messages(STATE_VALID, "HTTP 200"))
         self.assertIn("Autenticação aceita", m)
         self.assertNotIn("recusada", m)
 
     def test_a_400_says_what_the_number_means(self):
         from omni_rtksync.credential_check import STATE_VALID
 
-        m = " ".join(self.mensagens(STATE_VALID, "HTTP 400"))
+        m = " ".join(self.messages(STATE_VALID, "HTTP 400"))
         self.assertIn("Autenticação aceita", m)
         self.assertIn("sondagem em si foi recusada", m)

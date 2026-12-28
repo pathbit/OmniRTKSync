@@ -15,7 +15,7 @@ from omni_rtksync.auth import read_db_credentials, write_db_credentials
 from omni_rtksync.config import Settings
 
 
-class TestArmazenamentoNoStartup(unittest.TestCase):
+class TestStorageAtStartup(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
@@ -30,9 +30,9 @@ class TestArmazenamentoNoStartup(unittest.TestCase):
             return Settings(db_path=self.db_path, validate_credentials=False)
 
     def test_the_data_directory_is_created_not_bypassed(self):
-        caminho = self.settings().get_auth_file_path()
+        path = self.settings().get_auth_file_path()
         self.assertTrue(os.path.isdir(self.data_dir), "o diretorio de dados tem de ser criado")
-        self.assertEqual(os.path.dirname(caminho), self.data_dir)
+        self.assertEqual(os.path.dirname(path), self.data_dir)
 
     def test_the_preferences_database_lives_beside_the_gateway_database(self):
         prefs = self.settings().get_prefs_path()
@@ -49,15 +49,15 @@ class TestArmazenamentoNoStartup(unittest.TestCase):
         self.assertTrue(write_db_credentials(prefs, "admin", "Sample1!"))
 
         # Segunda resolucao, com o diretorio agora existindo.
-        prefs_de_novo = self.settings().get_prefs_path()
-        self.assertEqual(prefs, prefs_de_novo)
-        self.assertIsNotNone(read_db_credentials(prefs_de_novo))
+        prefs_again = self.settings().get_prefs_path()
+        self.assertEqual(prefs, prefs_again)
+        self.assertIsNotNone(read_db_credentials(prefs_again))
 
     def test_a_read_only_path_still_falls_back_instead_of_crashing(self):
         settings = Settings(db_path="/proc/nao-pode-criar/data.sqlite", validate_credentials=False)
-        caminho = settings.get_auth_file_path()
+        path = settings.get_auth_file_path()
         # Nao levanta; cai para o home, que e o unico lugar gravavel que resta.
-        self.assertTrue(caminho.endswith(".dashboard_auth.json"))
+        self.assertTrue(path.endswith(".dashboard_auth.json"))
 
 
 if __name__ == "__main__":

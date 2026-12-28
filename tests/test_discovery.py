@@ -84,7 +84,7 @@ class TestOmniDiscovery(unittest.TestCase):
         self.assertTrue(mod)
         # A diferença é notada, mas a chave do host não entra no que volta: ela
         # nunca é gravada, e o que volta daqui é o que a sonda testa
-        # (tests/test_chave_de_cifra.py).
+        # (tests/test_encryption_key.py).
         self.assertEqual(data["apiKey"], "old_api")
         self.assertTrue([n for n in notes if "difere da gravada no gateway" in n], notes)
 

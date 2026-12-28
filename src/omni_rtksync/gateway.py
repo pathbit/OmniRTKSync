@@ -39,10 +39,10 @@ from .credential_check import (
     STATE_VALID,
     check_connection,
 )
-from .config import PASTA_GEMINI_DO_CONTAINER
-from .identidade import NOME_DO_GATEWAY, NOME_DO_PRODUTO
+from .config import CONTAINER_GEMINI_DIR
+from .identity import GATEWAY_NAME, PRODUCT_NAME
 from .models import ConnectionRecord, parse_instant
-from .normalizer import segundos_de_validade
+from .normalizer import ttl_seconds
 
 # ---------------------------------------------------------------------------
 # Armazenamento cifrado do gateway (enc:v1)
@@ -106,24 +106,24 @@ def _derive_key(secret: str, salt: bytes = ENC_CONTEXT_SALT) -> bytes:
 # boot, na pasta do banco (modo 0600). Quando STORAGE_ENCRYPTION_KEY chega vazia
 # ao gateway, a chave que cifra o banco existe SÓ num deles: `server.env` no
 # gateway original, `.env` no heterion-router (medido na versão 0.1.0).
-ARQUIVOS_DE_SEGREDOS_DO_GATEWAY = ("server.env", ".env")
+GATEWAY_SECRET_FILES = ("server.env", ".env")
 
-ORIGEM_AMBIENTE = "ambiente (STORAGE_ENCRYPTION_KEY)"
-ORIGEM_NENHUMA = "nenhuma"
+SOURCE_ENVIRONMENT = "ambiente (STORAGE_ENCRYPTION_KEY)"
+SOURCE_NONE = "nenhuma"
 
 
-def _valor_do_arquivo(bruto: str) -> str:
+def _value_from_file(raw: str) -> str:
     """O valor como o gateway o lê: sem as aspas e sem o comentário do fim da linha."""
-    valor = bruto.strip()
-    if valor.startswith("#"):
+    value = raw.strip()
+    if value.startswith("#"):
         return ""
-    entre_aspas = re.match(r"""^(['"])(.*)\1\s*(?:#.*)?$""", valor)
-    if entre_aspas:
-        return entre_aspas.group(2)
-    return re.split(r"\s#", valor, maxsplit=1)[0].strip()
+    quoted = re.match(r"""^(['"])(.*)\1\s*(?:#.*)?$""", value)
+    if quoted:
+        return quoted.group(2)
+    return re.split(r"\s#", value, maxsplit=1)[0].strip()
 
 
-def chave_de_cifra(db_path: Optional[str] = None) -> Tuple[str, str]:
+def encryption_key(db_path: Optional[str] = None) -> Tuple[str, str]:
     """Chave de cifra em uso e de onde ela veio: `(valor, origem)`.
 
     O ambiente vence quando preenchido. Vazio, vale a linha
@@ -133,46 +133,46 @@ def chave_de_cifra(db_path: Optional[str] = None) -> Tuple[str, str]:
     A `export NAME=` line, which the gateway does not read, only counts when no
     file has a plain one.
     """
-    do_ambiente = os.environ.get("STORAGE_ENCRYPTION_KEY", "")
-    if do_ambiente.strip():
-        return do_ambiente, ORIGEM_AMBIENTE
+    secret_from_env = os.environ.get("STORAGE_ENCRYPTION_KEY", "")
+    if secret_from_env.strip():
+        return secret_from_env, SOURCE_ENVIRONMENT
     if not db_path:
-        return "", ORIGEM_NENHUMA
-    pasta = os.path.dirname(os.path.abspath(db_path))
-    ilegivel = ""
+        return "", SOURCE_NONE
+    folder = os.path.dirname(os.path.abspath(db_path))
+    unreadable = ""
     from_export_line: Optional[Tuple[str, str]] = None
-    for nome_do_arquivo in ARQUIVOS_DE_SEGREDOS_DO_GATEWAY:
-        caminho = os.path.join(pasta, nome_do_arquivo)
+    for file_name in GATEWAY_SECRET_FILES:
+        path = os.path.join(folder, file_name)
         try:
             # utf-8-sig: um editor que grava BOM não pode esconder a primeira linha.
-            with open(caminho, "r", encoding="utf-8-sig") as arquivo:
-                linhas = arquivo.read().splitlines()
+            with open(path, "r", encoding="utf-8-sig") as file_path:
+                rows = file_path.read().splitlines()
         except FileNotFoundError:
             continue
-        except (OSError, UnicodeDecodeError) as erro:
-            motivo = getattr(erro, "strerror", None) or type(erro).__name__
-            ilegivel = ilegivel or f"{caminho} existe, mas não pôde ser lido: {motivo}"
+        except (OSError, UnicodeDecodeError) as error:
+            reason = getattr(error, "strerror", None) or type(error).__name__
+            unreadable = unreadable or f"{path} existe, mas não pôde ser lido: {reason}"
             continue
         # A repeated line wins as it does in the gateway: the last one, even when empty.
         plain_value = exported_value = ""
-        for linha in linhas:
-            nome, separador, valor = linha.strip().partition("=")
-            nome = nome.strip()
-            plain_name = re.sub(r"^export\s+", "", nome)
-            if not separador or plain_name != "STORAGE_ENCRYPTION_KEY":
+        for row in rows:
+            name, separator, value = row.strip().partition("=")
+            name = name.strip()
+            plain_name = re.sub(r"^export\s+", "", name)
+            if not separator or plain_name != "STORAGE_ENCRYPTION_KEY":
                 continue
-            if nome == plain_name:
-                plain_value = _valor_do_arquivo(valor)
+            if name == plain_name:
+                plain_value = _value_from_file(value)
             else:
-                exported_value = _valor_do_arquivo(valor)
-        origin = f"{nome_do_arquivo} ({caminho})"
+                exported_value = _value_from_file(value)
+        origin = f"{file_name} ({path})"
         if plain_value:
             return plain_value, origin
         if exported_value:
             from_export_line = from_export_line or (exported_value, origin)
     if from_export_line:
         return from_export_line
-    return "", f"{ORIGEM_NENHUMA} ({ilegivel})" if ilegivel else ORIGEM_NENHUMA
+    return "", f"{SOURCE_NONE} ({unreadable})" if unreadable else SOURCE_NONE
 
 
 def is_encrypted(value: object) -> bool:
@@ -234,14 +234,14 @@ def encrypt(value: str, *, secret: str | None = None) -> str:
     return f"{ENC_PREFIX}{iv.hex()}:{ciphertext.hex()}:{tag.hex()}"
 
 
-def _credenciais_podem_ser_substituidas(*stored_values: object, secret: str | None = None) -> bool:
+def _credentials_can_be_replaced(*stored_values: object, secret: str | None = None) -> bool:
     return all(
         not is_encrypted(value) or decrypt(value, secret=secret) is not None
         for value in stored_values
     )
 
 
-def _chave_desmentida_pelo_banco(cursor: Any, tbl: str, cols: Any, secret: str) -> bool:
+def _key_contradicted_by_db(cursor: Any, tbl: str, cols: Any, secret: str) -> bool:
     """True quando o banco tem credencial cifrada e a chave em uso não decifra NENHUMA.
 
     É a única prova disponível quando a linha a regravar está em claro: se o
@@ -250,24 +250,24 @@ def _chave_desmentida_pelo_banco(cursor: Any, tbl: str, cols: Any, secret: str) 
     sem chave nenhuma) o gateway não leria como o resto. Sem valor cifrado na
     tabela não há o que desmentir: é o banco legado, que aceita texto em claro.
     """
-    colunas = [nome for nome in ("access_token", "refresh_token", "api_key") if nome in cols]
-    ha_cifrado = False
-    for linha in cursor.execute(f"SELECT {', '.join(colunas)} FROM {tbl}").fetchall():
-        for valor in linha:
-            if is_encrypted(valor):
-                if decrypt(valor, secret=secret) is not None:
+    columns = [name for name in ("access_token", "refresh_token", "api_key") if name in cols]
+    has_encrypted = False
+    for row in cursor.execute(f"SELECT {', '.join(columns)} FROM {tbl}").fetchall():
+        for value in row:
+            if is_encrypted(value):
+                if decrypt(value, secret=secret) is not None:
                     return False
-                ha_cifrado = True
-    return ha_cifrado
+                has_encrypted = True
+    return has_encrypted
 
 
 # ---------------------------------------------------------------------------
 # Banco do gateway: leitura e mutação segura do SQLite
 # ---------------------------------------------------------------------------
 
-def _uri_do_banco(db_path: str, modo: str) -> str:
+def _db_uri(db_path: str, mode: str) -> str:
     """URI do SQLite com modo explícito (`ro` ou `rw`): nenhum dos dois cria o arquivo."""
-    return "file:" + urllib.parse.quote(os.path.abspath(db_path)) + f"?mode={modo}"
+    return "file:" + urllib.parse.quote(os.path.abspath(db_path)) + f"?mode={mode}"
 
 
 def get_db_connection(db_path: str) -> sqlite3.Connection:
@@ -276,7 +276,7 @@ def get_db_connection(db_path: str) -> sqlite3.Connection:
     # `sqlite3.connect(caminho)` cria um arquivo vazio quando ele não existe. Se
     # o arquivo sumir entre a conferência acima e esta linha, o modo `rw` falha
     # em vez de deixar um storage.sqlite vazio no volume do gateway.
-    conn = sqlite3.connect(_uri_do_banco(db_path, "rw"), uri=True, timeout=15.0)
+    conn = sqlite3.connect(_db_uri(db_path, "rw"), uri=True, timeout=15.0)
     conn.row_factory = sqlite3.Row
     return conn
 
@@ -287,7 +287,7 @@ def get_db_connection(db_path: str) -> sqlite3.Connection:
 # `expires_at`, `test_status` e `updated_at` em update_connection. As demais
 # (provider_specific_data, last_tested, rate_limited_until...) só são escritas
 # depois de um PRAGMA table_info, então a falta delas não quebra nada.
-COLUNAS_OBRIGATORIAS = (
+REQUIRED_COLUMNS = (
     "id",
     "provider",
     "access_token",
@@ -300,7 +300,7 @@ COLUNAS_OBRIGATORIAS = (
 # Arquivos de estado da reescrita em Rust do gateway (omniroute-rust). Ela não
 # tem SQLite: o estado são fotografias JSON na pasta de dados, regravadas
 # inteiras a partir da memória. Nenhum destes nomes é escrito por este painel.
-ARQUIVOS_DE_ESTADO_JSON = (
+JSON_STATE_FILES = (
     "provider-connections.json",
     "api-keys.json",
     "combos.json",
@@ -311,13 +311,13 @@ ARQUIVOS_DE_ESTADO_JSON = (
 )
 
 
-def _estado_em_json(db_path: str) -> List[str]:
+def _json_state_file(db_path: str) -> List[str]:
     """Arquivos de estado JSON presentes na pasta do banco (só olha, não abre)."""
-    pasta = os.path.dirname(os.path.abspath(db_path))
-    return [nome for nome in ARQUIVOS_DE_ESTADO_JSON if os.path.isfile(os.path.join(pasta, nome))]
+    folder = os.path.dirname(os.path.abspath(db_path))
+    return [name for name in JSON_STATE_FILES if os.path.isfile(os.path.join(folder, name))]
 
 
-def banco_ainda_nao_criado(db_path: str) -> bool:
+def db_not_created_yet(db_path: str) -> bool:
     """True só no estado normal de uma stack recém-subida: o arquivo não existe ainda.
 
     Pasta ilegível e gateway que guarda o estado em JSON não são espera: são
@@ -326,13 +326,13 @@ def banco_ainda_nao_criado(db_path: str) -> bool:
     try:
         os.stat(db_path)
     except FileNotFoundError:
-        return not _estado_em_json(db_path)
+        return not _json_state_file(db_path)
     except OSError:
         return False
     return False
 
 
-def banco_gravavel(db_path: str) -> bool:
+def db_is_writable(db_path: str) -> bool:
     """Se este processo consegue ler E gravar o banco: sem isso nenhum ciclo conclui.
 
     E a pergunta do ``/healthz``. Um banco legivel e nao gravavel (o caso do
@@ -342,7 +342,7 @@ def banco_gravavel(db_path: str) -> bool:
     return os.access(db_path, os.R_OK | os.W_OK)
 
 
-def banco_utilizavel(db_path: str) -> Tuple[bool, str]:
+def db_is_usable(db_path: str) -> Tuple[bool, str]:
     """Diz se o arquivo em `db_path` é um banco que este sincronizador sabe ler e gravar.
 
     Devolve `(True, "")` ou `(False, motivo)`. NUNCA cria nem modifica nada: o
@@ -354,31 +354,31 @@ def banco_utilizavel(db_path: str) -> Tuple[bool, str]:
     e `expires_at` em segundos, e um ciclo contra ele regravava colunas
     numéricas com texto ISO. Na dúvida, não se escreve.
     """
-    pasta = os.path.dirname(os.path.abspath(db_path))
+    folder = os.path.dirname(os.path.abspath(db_path))
     try:
-        dono = os.stat(db_path).st_uid
+        owner = os.stat(db_path).st_uid
     except FileNotFoundError:
-        em_json = _estado_em_json(db_path)
-        if em_json:
+        json_state = _json_state_file(db_path)
+        if json_state:
             return False, (
-                f"Este gateway guarda o estado em arquivos JSON ({', '.join(em_json)} em {pasta}) "
-                f"e não tem storage.sqlite: o {NOME_DO_PRODUTO} não funciona com ele."
+                f"Este gateway guarda o estado em arquivos JSON ({', '.join(json_state)} em {folder}) "
+                f"e não tem storage.sqlite: o {PRODUCT_NAME} não funciona com ele."
             )
         return False, f"Banco SQLite do gateway não encontrado em: {db_path}."
-    except OSError as erro:
+    except OSError as error:
         try:
-            dono_da_pasta = str(os.stat(pasta).st_uid)
+            folder_owner = str(os.stat(folder).st_uid)
         except OSError:
-            dono_da_pasta = "desconhecido"
+            folder_owner = "desconhecido"
         return False, (
             f"Sem permissão para acessar {db_path}: este processo roda com uid {os.getuid()} "
-            f"e a pasta {pasta} pertence ao uid {dono_da_pasta} ({erro.strerror or erro})."
+            f"e a pasta {folder} pertence ao uid {folder_owner} ({error.strerror or error})."
         )
 
     if not os.access(db_path, os.R_OK):
         return False, (
             f"Sem permissão para ler {db_path}: este processo roda com uid {os.getuid()} "
-            f"e o arquivo pertence ao uid {dono}."
+            f"e o arquivo pertence ao uid {owner}."
         )
 
     # Somente leitura, e sem deixar rastro: num banco em WAL que ninguém tem
@@ -386,43 +386,43 @@ def banco_utilizavel(db_path: str) -> Tuple[bool, str]:
     # `-wal` no disco não há nada fora do arquivo principal para ler, e
     # `immutable=1` lê só ele, sem criar arquivo nenhum. Com `-wal` presente (o
     # gateway está no ar) os dois já existem e a leitura comum os aproveita.
-    uri = _uri_do_banco(db_path, "ro")
+    uri = _db_uri(db_path, "ro")
     if not os.path.exists(db_path + "-wal"):
         uri += "&immutable=1"
     conn = None
     try:
         conn = sqlite3.connect(uri, uri=True, timeout=15.0)
-        colunas = {
-            linha[1]: str(linha[2] or "")
-            for linha in conn.execute("PRAGMA table_info(provider_connections)")
+        columns = {
+            row[1]: str(row[2] or "")
+            for row in conn.execute("PRAGMA table_info(provider_connections)")
         }
-    except sqlite3.Error as erro:
-        if "not a database" in str(erro):
-            return False, f"{db_path} não é um banco SQLite ({erro})."
-        return False, f"Não foi possível abrir {db_path} como banco SQLite: {erro}."
+    except sqlite3.Error as error:
+        if "not a database" in str(error):
+            return False, f"{db_path} não é um banco SQLite ({error})."
+        return False, f"Não foi possível abrir {db_path} como banco SQLite: {error}."
     finally:
         if conn is not None:
             conn.close()
 
-    defeito = ""
-    if not colunas:
-        defeito = "falta a tabela provider_connections"
-    for nome in COLUNAS_OBRIGATORIAS if colunas else ():
-        if nome not in colunas:
-            defeito = f"falta a coluna provider_connections.{nome}"
+    defect = ""
+    if not columns:
+        defect = "falta a tabela provider_connections"
+    for name in REQUIRED_COLUMNS if columns else ():
+        if name not in columns:
+            defect = f"falta a coluna provider_connections.{name}"
             break
         # O gateway grava UUID em texto. `id INTEGER` é a marca de outro
         # projeto com o mesmo nome de tabela.
-        tipo = colunas[nome].upper()
-        if nome == "id" and ("INT" in tipo or not any(t in tipo for t in ("CHAR", "CLOB", "TEXT"))):
-            defeito = (
-                f"a coluna provider_connections.id é {colunas[nome] or 'sem tipo'} "
+        kind = columns[name].upper()
+        if name == "id" and ("INT" in kind or not any(t in kind for t in ("CHAR", "CLOB", "TEXT"))):
+            defect = (
+                f"a coluna provider_connections.id é {columns[name] or 'sem tipo'} "
                 "e deveria ser TEXT"
             )
             break
-    if defeito:
+    if defect:
         return False, (
-            f"{db_path} não tem o schema do {NOME_DO_GATEWAY}: {defeito}. "
+            f"{db_path} não tem o schema do {GATEWAY_NAME}: {defect}. "
             "Projetos como o gomniroute usam o mesmo nome de arquivo com outro schema "
             "e não são suportados."
         )
@@ -431,18 +431,18 @@ def banco_utilizavel(db_path: str) -> Tuple[bool, str]:
 
 # O `/healthz` responde sem sessão: a resposta vale por alguns segundos, para que
 # repeti-lo não abra o SQLite a cada pedido.
-VALIDADE_DA_PRONTIDAO_SEGUNDOS = 5.0
-_prontidao: Dict[str, Tuple[float, bool]] = {}
+READINESS_TTL_SECONDS = 5.0
+_readiness: Dict[str, Tuple[float, bool]] = {}
 
 
-def banco_pronto(db_path: str) -> bool:
+def db_is_ready(db_path: str) -> bool:
     """Se o banco é deste gateway e pode ser gravado, com a resposta guardada por pouco tempo."""
-    agora = time.monotonic()
-    visto = _prontidao.get(db_path)
-    if visto is None or agora - visto[0] >= VALIDADE_DA_PRONTIDAO_SEGUNDOS:
-        pronto = bool(db_path) and banco_utilizavel(db_path)[0] and banco_gravavel(db_path)
-        visto = _prontidao[db_path] = (agora, pronto)
-    return visto[1]
+    now = time.monotonic()
+    cached = _readiness.get(db_path)
+    if cached is None or now - cached[0] >= READINESS_TTL_SECONDS:
+        ready = bool(db_path) and db_is_usable(db_path)[0] and db_is_writable(db_path)
+        cached = _readiness[db_path] = (now, ready)
+    return cached[1]
 
 
 def detect_connection_table(conn: sqlite3.Connection) -> str:
@@ -468,7 +468,7 @@ def _decode_json(value: Any) -> Optional[Dict[str, Any]]:
     return decoded if isinstance(decoded, dict) else None
 
 
-def _json_substituivel(value: Any) -> bool:
+def _json_is_replaceable(value: Any) -> bool:
     """Se uma coluna JSON pode ser regravada sem perder o que o gateway pôs lá.
 
     Vazia, NULL ou um objeto JSON: pode. Qualquer outra coisa (texto que não é
@@ -478,7 +478,7 @@ def _json_substituivel(value: Any) -> bool:
     return not value or _decode_json(value) is not None
 
 
-def _anexar_saida_de_rede(conn: sqlite3.Connection, conexoes: List[Dict[str, Any]]) -> None:
+def _attach_egress(conn: sqlite3.Connection, connections: List[Dict[str, Any]]) -> None:
     """Resolve, por conexao, qual saida de rede o gateway usaria.
 
     O vinculo vive em ``proxy_assignments`` com ``scope='account'`` e
@@ -489,18 +489,18 @@ def _anexar_saida_de_rede(conn: sqlite3.Connection, conexoes: List[Dict[str, Any
     Somente leitura: nada aqui escreve no banco.
     """
     try:
-        existentes = {
+        existing = {
             r[0]
             for r in conn.execute(
                 "SELECT name FROM sqlite_master WHERE type='table' "
                 "AND name IN ('proxy_assignments','proxy_registry')"
             )
         }
-        if {"proxy_assignments", "proxy_registry"} - existentes:
+        if {"proxy_assignments", "proxy_registry"} - existing:
             return
 
-        vinculos: Dict[str, str] = {}
-        for linha in conn.execute(
+        bindings: Dict[str, str] = {}
+        for row in conn.execute(
             "SELECT a.scope_id, COALESCE(NULLIF(r.name,''), r.host || ':' || r.port) AS saida "
             "FROM proxy_assignments a JOIN proxy_registry r ON r.id = a.proxy_id "
             "WHERE a.scope = 'account' AND a.scope_id IS NOT NULL "
@@ -508,12 +508,12 @@ def _anexar_saida_de_rede(conn: sqlite3.Connection, conexoes: List[Dict[str, Any
         ):
             # position ASC e o primeiro vence: e a saida que a rotacao entrega
             # quando o escopo tem um unico proxy vinculado.
-            vinculos.setdefault(str(linha[0]), str(linha[1]))
+            bindings.setdefault(str(row[0]), str(row[1]))
 
-        for c in conexoes:
-            saida = vinculos.get(c["id"])
-            if saida:
-                c["egressProxy"] = saida
+        for c in connections:
+            egress = bindings.get(c["id"])
+            if egress:
+                c["egressProxy"] = egress
     except sqlite3.Error:
         # Schema mais antigo ou banco em uso por outro processo: a coluna de
         # saida simplesmente nao aparece, sem derrubar a listagem inteira.
@@ -524,7 +524,7 @@ def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
     """Carrega todas as conexões cadastradas no gateway."""
     conn = get_db_connection(db_path)
     # Ambiente ou, com ele vazio, o server.env do gateway ao lado do banco.
-    chave, _ = chave_de_cifra(db_path)
+    key, _ = encryption_key(db_path)
     try:
         tbl = detect_connection_table(conn)
         cursor = conn.cursor()
@@ -569,25 +569,25 @@ def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
             # sem a biblioteca ou adulterado) volta intacto, e continua sendo
             # tratado como "nao verificavel daqui". Nenhum caminho joga o
             # material em log.
-            access_token = decrypt_if_needed(access_token, secret=chave) if access_token else access_token
-            refresh_token = decrypt_if_needed(refresh_token, secret=chave) if refresh_token else refresh_token
-            api_key = decrypt_if_needed(api_key, secret=chave) if api_key else api_key
+            access_token = decrypt_if_needed(access_token, secret=key) if access_token else access_token
+            refresh_token = decrypt_if_needed(refresh_token, secret=key) if refresh_token else refresh_token
+            api_key = decrypt_if_needed(api_key, secret=key) if api_key else api_key
 
             # Uma linha fora do formato (BLOB ou número onde o gateway grava
             # texto, provedor vazio) não derruba a leitura das outras: ela sai
             # com `defeito` preenchido e sem a credencial que não é texto, e
             # quem consome decide -- o ciclo a pula, o --status a mostra.
-            defeito = None
+            defect = None
             if not isinstance(provider, str) or not provider.strip():
-                defeito = "provider vazio ou que não é texto"
-            for coluna, valor in (
+                defect = "provider vazio ou que não é texto"
+            for column, value in (
                 ("access_token", access_token), ("refresh_token", refresh_token), ("api_key", api_key)
             ):
-                if valor is not None and not isinstance(valor, str):
-                    defeito = f"{coluna} é {type(valor).__name__}, não texto"
-            if defeito:
+                if value is not None and not isinstance(value, str):
+                    defect = f"{column} é {type(value).__name__}, não texto"
+            if defect:
                 access_token, refresh_token, api_key = (
-                    valor if isinstance(valor, str) else None for valor in (access_token, refresh_token, api_key)
+                    value if isinstance(value, str) else None for value in (access_token, refresh_token, api_key)
                 )
             provider = provider if isinstance(provider, str) else ""
             name = str(name) if name not in (None, "") else provider
@@ -596,16 +596,16 @@ def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
             specific = _decode_json(item.get("provider_specific_data")) or _decode_json(
                 extra.get("providerSpecificData")
             )
-            ativo = item.get("is_active")
-            if ativo is None:
-                ativo = extra.get("isActive", True)
+            active = item.get("is_active")
+            if active is None:
+                active = extra.get("isActive", True)
 
             result.append({
                 "id": str(item["id"]),
                 "provider": provider,
                 "name": name,
                 "email": item.get("email"),
-                "defeito": defeito,
+                "defect": defect,
                 "accessToken": access_token,
                 "refreshToken": refresh_token,
                 "apiKey": api_key,
@@ -615,7 +615,7 @@ def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
                 "hasApiKey": bool(api_key),
                 # Conta que o operador desligou no gateway (is_active = 0). Sem a
                 # coluna, vale o padrão do próprio gateway: ligada.
-                "isActive": str(ativo).strip().lower() not in ("0", "false"),
+                "isActive": str(active).strip().lower() not in ("0", "false"),
                 # Campos de saude, projetados um a um. A linha crua do banco NAO
                 # e devolvida: ela carrega access_token, refresh_token e api_key,
                 # e qualquer consumidor que a serializasse por engano publicaria
@@ -649,7 +649,7 @@ def get_all_connections(db_path: str) -> List[Dict[str, Any]]:
                 "egressProxy": None,
             })
 
-        _anexar_saida_de_rede(conn, result)
+        _attach_egress(conn, result)
         return result
     finally:
         conn.close()
@@ -668,16 +668,16 @@ def to_iso_utc(epoch_ms: int) -> str:
 # (open-sse/utils/parkedStatus.ts, TERMINAL_TEST_STATUSES): roteamento e
 # varredura a pulam até alguém intervir. Um token renovado ou uma sonda nossa
 # não provam que o motivo acabou.
-ESTADOS_TERMINAIS = ("banned", "expired", "deactivated", "credits_exhausted")
+TERMINAL_STATUSES = ("banned", "expired", "deactivated", "credits_exhausted")
 
 # O que o gateway zera junto quando ele mesmo declara a conta saudável depois de
 # renovar o token (src/lib/tokenHealthCheck.ts, getRefreshRecoveryUpdate).
 # `rate_limited_until` e `backoff_level` ficam de fora de propósito: renovar
 # prova que a credencial vale, não que a cota voltou.
-CAMPOS_DE_ERRO = ("last_error", "last_error_at", "last_error_type", "last_error_source", "error_code")
+ERROR_FIELDS = ("last_error", "last_error_at", "last_error_type", "last_error_source", "error_code")
 
 
-def _pode_declarar_ativa(linha: Any, cols: Any) -> bool:
+def _can_mark_active(row: Any, cols: Any) -> bool:
     """Se gravar `test_status = 'active'` desfaz uma decisão do gateway.
 
     Não pode em estado terminal, nem com trava de rate limit ainda em vigor --
@@ -686,25 +686,25 @@ def _pode_declarar_ativa(linha: Any, cols: Any) -> bool:
     """
     from .normalizer import parse_expiry_to_ms
 
-    if "test_status" in cols and str(linha["test_status"] or "").strip().lower() in ESTADOS_TERMINAIS:
+    if "test_status" in cols and str(row["test_status"] or "").strip().lower() in TERMINAL_STATUSES:
         return False
     if "rate_limited_until" in cols:
-        trava = parse_expiry_to_ms(linha["rate_limited_until"])
-        if trava is not None and trava > int(time.time() * 1000):
+        disabled_attr = parse_expiry_to_ms(row["rate_limited_until"])
+        if disabled_attr is not None and disabled_attr > int(time.time() * 1000):
             return False
     return True
 
 
-def _error_after(linha: Any, cols: Any, checked_at: Any) -> bool:
+def _error_after(row: Any, cols: Any, checked_at: Any) -> bool:
     """Whether the gateway recorded its error after our last verdict on this row."""
     if "last_error_at" not in cols:
         return False
-    error, check = parse_instant(linha["last_error_at"]), parse_instant(checked_at)
+    error, check = parse_instant(row["last_error_at"]), parse_instant(checked_at)
     return bool(error and (check is None or error > check))
 
 
 def normalize_expiry_format(
-    db_path: str, connection_id: str, expires_at_ms: int, *, lido: Any = None
+    db_path: str, connection_id: str, expires_at_ms: int, *, read_value: Any = None
 ) -> bool:
     """Regrava expires_at em ISO-8601 sem tocar nos tokens.
 
@@ -720,30 +720,30 @@ def normalize_expiry_format(
     """
     conn = get_db_connection(db_path)
     now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
-    novo = to_iso_utc(expires_at_ms)
+    new_value = to_iso_utc(expires_at_ms)
     try:
         tbl = detect_connection_table(conn)
         cursor = conn.cursor()
         cols = {c[1] for c in cursor.execute(f"PRAGMA table_info({tbl})")}
-        campos = ["expires_at = ?"]
-        valores: List[Any] = [novo]
+        fields = ["expires_at = ?"]
+        values: List[Any] = [new_value]
         if "token_expires_at" in cols:
             # O gateway prefere token_expires_at a expires_at. Aqui só se cura
             # formato: a coluna recebe o mesmo ISO quando está vazia ou guarda o
             # mesmo valor torto; uma expiração diferente é do gateway e fica.
-            campos.append(
+            fields.append(
                 "token_expires_at = CASE WHEN token_expires_at IS NULL OR token_expires_at = '' "
                 "OR token_expires_at = expires_at THEN ? ELSE token_expires_at END"
             )
-            valores.append(novo)
-        campos.append("updated_at = ?")
-        valores.append(now_iso)
-        condicao = "id = ?"
-        valores.append(connection_id)
-        if lido is not None:
-            condicao += " AND expires_at = ?"
-            valores.append(str(lido))
-        cursor.execute(f"UPDATE {tbl} SET {', '.join(campos)} WHERE {condicao}", valores)
+            values.append(new_value)
+        fields.append("updated_at = ?")
+        values.append(now_iso)
+        where_condition = "id = ?"
+        values.append(connection_id)
+        if read_value is not None:
+            where_condition += " AND expires_at = ?"
+            values.append(str(read_value))
+        cursor.execute(f"UPDATE {tbl} SET {', '.join(fields)} WHERE {where_condition}", values)
         conn.commit()
         return cursor.rowcount > 0
     except sqlite3.Error:
@@ -753,9 +753,9 @@ def normalize_expiry_format(
 
 # Por que update_connection devolveu False. Quem chama precisa distinguir: uma
 # chave errada é falha de configuração; uma linha que sumiu não é.
-RECUSA_ILEGIVEL = "ilegivel"  # a credencial guardada não decifra com a chave em uso
-RECUSA_AUSENTE = "ausente"  # a linha não existe mais
-RECUSA_ALTERADA = "alterada"  # o gateway regravou os tokens depois da leitura do ciclo
+REFUSAL_UNREADABLE = "unreadable"  # a credencial guardada não decifra com a chave em uso
+REFUSAL_MISSING = "missing"  # a linha não existe mais
+REFUSAL_CHANGED = "changed"  # o gateway regravou os tokens depois da leitura do ciclo
 
 
 def update_connection(
@@ -765,8 +765,8 @@ def update_connection(
     refresh_token: str,
     expires_at_ms: int,
     *,
-    lidos: Optional[Tuple[Optional[str], Optional[str]]] = None,
-    recusa: Optional[List[str]] = None,
+    read_rows: Optional[Tuple[Optional[str], Optional[str]]] = None,
+    refusal: Optional[List[str]] = None,
 ) -> bool:
     """Atualiza as credenciais normalizadas na tabela detectada.
 
@@ -784,13 +784,13 @@ def update_connection(
     now_iso = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
     # Um banco legado aceita valores em claro. Uma credencial já cifrada só
     # pode ser substituída quando conseguimos validar a chave em uso.
-    chave, _ = chave_de_cifra(db_path)
-    access_token = encrypt(access_token, secret=chave)
-    refresh_token = encrypt(refresh_token, secret=chave)
+    key, _ = encryption_key(db_path)
+    access_token = encrypt(access_token, secret=key)
+    refresh_token = encrypt(refresh_token, secret=key)
 
-    def recusar(motivo: str) -> bool:
-        if recusa is not None:
-            recusa.append(motivo)
+    def refuse(reason: str) -> bool:
+        if refusal is not None:
+            refusal.append(reason)
         return False
 
     try:
@@ -801,27 +801,27 @@ def update_connection(
 
         if "access_token" in cols:
             cursor.execute(f"SELECT * FROM {tbl} WHERE id = ?", (connection_id,))
-            linha = cursor.fetchone()
-            if linha is None:
-                return recusar(RECUSA_AUSENTE)
-            anteriores = (linha["access_token"], linha["refresh_token"])
-            if not _credenciais_podem_ser_substituidas(*anteriores, secret=chave):
-                return recusar(RECUSA_ILEGIVEL)
+            current_row = cursor.fetchone()
+            if current_row is None:
+                return refuse(REFUSAL_MISSING)
+            previous_data = (current_row["access_token"], current_row["refresh_token"])
+            if not _credentials_can_be_replaced(*previous_data, secret=key):
+                return refuse(REFUSAL_UNREADABLE)
             # Linha em claro (ou vazia) não prova chave nenhuma. Antes de cifrar
             # com a chave em uso, ou de gravar em claro sem chave, o resto da
             # tabela é consultado: na dúvida, não se escreve.
-            if not any(is_encrypted(valor) for valor in anteriores) and _chave_desmentida_pelo_banco(
-                cursor, tbl, cols, chave
+            if not any(is_encrypted(value) for value in previous_data) and _key_contradicted_by_db(
+                cursor, tbl, cols, key
             ):
-                return recusar(RECUSA_ILEGIVEL)
-            if lidos is not None:
+                return refuse(REFUSAL_UNREADABLE)
+            if read_rows is not None:
                 # Mesma leitura de get_all_connections: decifrado quando dá,
                 # vazio e NULL equivalentes.
-                atuais = tuple(
-                    (decrypt_if_needed(valor, secret=chave) if valor else None) for valor in anteriores
+                current_columns = tuple(
+                    (decrypt_if_needed(value, secret=key) if value else None) for value in previous_data
                 )
-                if atuais != tuple((valor or None) for valor in lidos):
-                    return recusar(RECUSA_ALTERADA)
+                if current_columns != tuple((value or None) for value in read_rows):
+                    return refuse(REFUSAL_CHANGED)
             # Tabela relacional do gateway (provider_connections).
             #
             # expires_at é uma coluna TEXT e o gateway a lê com `new Date(...)`
@@ -834,29 +834,29 @@ def update_connection(
             # trata como saudável (src/sse/services/auth.ts::clearAccountError e
             # tokenHealthCheck.ts). 'ok' não é reconhecido e faz a conexão parecer
             # estar em estado de erro.
-            campos = ["access_token = ?", "refresh_token = ?", "expires_at = ?"]
-            valores: List[Any] = [access_token, refresh_token, to_iso_utc(expires_at_ms)]
+            fields = ["access_token = ?", "refresh_token = ?", "expires_at = ?"]
+            values: List[Any] = [access_token, refresh_token, to_iso_utc(expires_at_ms)]
             if "token_expires_at" in cols:
                 # O gateway lê `tokenExpiresAt || expiresAt`. Com a coluna antiga
                 # no lugar ele renovava de novo a conta recém-renovada aqui.
-                campos.append("token_expires_at = ?")
-                valores.append(to_iso_utc(expires_at_ms))
-            if _pode_declarar_ativa(linha, cols):
-                campos.append("test_status = 'active'")
+                fields.append("token_expires_at = ?")
+                values.append(to_iso_utc(expires_at_ms))
+            if _can_mark_active(current_row, cols):
+                fields.append("test_status = 'active'")
                 # 'active' com o erro anterior ainda gravado é uma linha que se
                 # contradiz; o gateway zera estes campos junto.
-                campos.extend(f"{campo} = NULL" for campo in CAMPOS_DE_ERRO if campo in cols)
+                fields.extend(f"{field_name} = NULL" for field_name in ERROR_FIELDS if field_name in cols)
             # O horário da renovação vive no JSON de provider_specific_data:
             # o schema relacional não tem coluna para ele, e sem esse carimbo o
             # painel não distingue "renovado agora" de "apenas verificado".
-            if "provider_specific_data" in cols and _json_substituivel(linha["provider_specific_data"]):
-                especifico = _decode_json(linha["provider_specific_data"]) or {}
-                especifico["lastRefreshAt"] = now_iso
-                campos.append("provider_specific_data = ?")
-                valores.append(json.dumps(especifico))
-            campos.append("updated_at = ?")
-            valores.extend([now_iso, connection_id])
-            cursor.execute(f"UPDATE {tbl} SET {', '.join(campos)} WHERE id = ?", valores)
+            if "provider_specific_data" in cols and _json_is_replaceable(current_row["provider_specific_data"]):
+                provider_data = _decode_json(current_row["provider_specific_data"]) or {}
+                provider_data["lastRefreshAt"] = now_iso
+                fields.append("provider_specific_data = ?")
+                values.append(json.dumps(provider_data))
+            fields.append("updated_at = ?")
+            values.extend([now_iso, connection_id])
+            cursor.execute(f"UPDATE {tbl} SET {', '.join(fields)} WHERE id = ?", values)
         elif "data" in cols:
             # Formato compatível com JSON
             cursor.execute(f"SELECT data FROM {tbl} WHERE id = ?", (connection_id,))
@@ -867,10 +867,10 @@ def update_connection(
                     d = json.loads(row["data"])
                 except Exception:
                     pass
-            if not _credenciais_podem_ser_substituidas(
-                d.get("accessToken"), d.get("refreshToken"), secret=chave
+            if not _credentials_can_be_replaced(
+                d.get("accessToken"), d.get("refreshToken"), secret=key
             ):
-                return recusar(RECUSA_ILEGIVEL)
+                return refuse(REFUSAL_UNREADABLE)
             d["accessToken"] = access_token
             if refresh_token:
                 d["refreshToken"] = refresh_token
@@ -885,7 +885,7 @@ def update_connection(
                 (json.dumps(d), now_iso, connection_id),
             )
         conn.commit()
-        return cursor.rowcount > 0 or recusar(RECUSA_AUSENTE)
+        return cursor.rowcount > 0 or refuse(REFUSAL_MISSING)
     finally:
         conn.close()
 
@@ -900,7 +900,7 @@ def update_connection_health(
     last_error: Optional[str] = None,
     last_error_type: Optional[str] = None,
     clear_rate_limit: bool = False,
-    trava_lida: Optional[str] = None,
+    read_lock: Optional[str] = None,
 ) -> bool:
     """Grava o resultado de uma sondagem, sem tocar em token nenhum.
 
@@ -934,81 +934,81 @@ def update_connection_health(
         cursor.execute("BEGIN IMMEDIATE")
         cols = {c[1] for c in cursor.execute(f"PRAGMA table_info({tbl})")}
         now_iso = datetime.now(timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
-        linha = cursor.execute(f"SELECT * FROM {tbl} WHERE id = ?", (connection_id,)).fetchone()
-        if linha is None:
+        row = cursor.execute(f"SELECT * FROM {tbl} WHERE id = ?", (connection_id,)).fetchone()
+        if row is None:
             return False
 
         # Coluna -> valor desejado. Só vira UPDATE o que difere do que está lá.
-        novo: Dict[str, Any] = {}
+        new_value: Dict[str, Any] = {}
         terminal = (
             "test_status" in cols
-            and str(linha["test_status"] or "").strip().lower() in ESTADOS_TERMINAIS
+            and str(row["test_status"] or "").strip().lower() in TERMINAL_STATUSES
         )
 
         if test_status and "test_status" in cols:
-            permitido = _pode_declarar_ativa(linha, cols) if test_status == "active" else not terminal
-            if permitido:
-                novo["test_status"] = test_status
-        if novo.get("test_status") == "active":
+            allowed = _can_mark_active(row, cols) if test_status == "active" else not terminal
+            if allowed:
+                new_value["test_status"] = test_status
+        if new_value.get("test_status") == "active":
             # 'active' com o erro anterior ainda gravado é uma linha que se
             # contradiz; o gateway zera estes campos junto. Quem chama costuma
             # devolver em `last_error` o erro que leu da própria linha: ele
             # não pode sobreviver à declaração de saúde.
-            novo.update({campo: None for campo in CAMPOS_DE_ERRO if campo in cols})
+            new_value.update({field_name: None for field_name in ERROR_FIELDS if field_name in cols})
         elif last_error is not None and "last_error" in cols and not terminal:
-            novo["last_error"] = last_error or None
+            new_value["last_error"] = last_error or None
             if last_error_type and "last_error_type" in cols:
-                novo["last_error_type"] = last_error_type
-            if "last_error_at" in cols and any(linha[c] != v for c, v in novo.items() if c != "test_status"):
-                novo["last_error_at"] = now_iso
+                new_value["last_error_type"] = last_error_type
+            if "last_error_at" in cols and any(row[c] != v for c, v in new_value.items() if c != "test_status"):
+                new_value["last_error_at"] = now_iso
 
-        campos: List[str] = []
-        valores: List[Any] = []
-        for coluna, valor in novo.items():
-            if linha[coluna] != valor:
-                campos.append(f"{coluna} = ?")
-                valores.append(valor)
+        fields: List[str] = []
+        values: List[Any] = []
+        for column, value in new_value.items():
+            if row[column] != value:
+                fields.append(f"{column} = ?")
+                values.append(value)
 
         # credentialState e o catalogo local nao tem coluna propria: vao para o
         # JSON de provider_specific_data, preservando o que ja estava la.
         if (
             (credential_state is not None or discovered_models is not None)
             and "provider_specific_data" in cols
-            and _json_substituivel(linha["provider_specific_data"])
+            and _json_is_replaceable(row["provider_specific_data"])
         ):
-            atual = dict(_decode_json(linha["provider_specific_data"]) or {})
-            especifico = dict(atual)
+            current = dict(_decode_json(row["provider_specific_data"]) or {})
+            provider_data = dict(current)
             if credential_state == "":
-                especifico.pop("credentialState", None)
-                especifico.pop("credentialCheckedAt", None)
+                provider_data.pop("credentialState", None)
+                provider_data.pop("credentialCheckedAt", None)
             elif credential_state and (
-                especifico.get("credentialState") != credential_state
+                provider_data.get("credentialState") != credential_state
                 # A key accepted again after the gateway recorded an error: only
                 # the time of the verdict can say that it came after that error.
                 or (credential_state == "valid"
-                    and _error_after(linha, cols, especifico.get("credentialCheckedAt")))
+                    and _error_after(row, cols, provider_data.get("credentialCheckedAt")))
             ):
-                especifico["credentialState"] = credential_state
-                especifico["credentialCheckedAt"] = now_iso
+                provider_data["credentialState"] = credential_state
+                provider_data["credentialCheckedAt"] = now_iso
             if discovered_models is not None:
-                especifico["discoveredModels"] = discovered_models
-            if especifico != atual:
-                campos.append("provider_specific_data = ?")
-                valores.append(json.dumps(especifico))
+                provider_data["discoveredModels"] = discovered_models
+            if provider_data != current:
+                fields.append("provider_specific_data = ?")
+                values.append(json.dumps(provider_data))
 
         # Só um veredito de sondagem que mudou carimba last_tested; tirar uma
         # trava vencida, logo abaixo, não é teste de coisa nenhuma.
-        if campos and "last_tested" in cols:
-            campos.append("last_tested = ?")
-            valores.append(now_iso)
+        if fields and "last_tested" in cols:
+            fields.append("last_tested = ?")
+            values.append(now_iso)
 
         if (
             clear_rate_limit
             and "rate_limited_until" in cols
-            and linha["rate_limited_until"] is not None
-            and (trava_lida is None or linha["rate_limited_until"] == trava_lida)
+            and row["rate_limited_until"] is not None
+            and (read_lock is None or row["rate_limited_until"] == read_lock)
         ):
-            campos.append("rate_limited_until = NULL")
+            fields.append("rate_limited_until = NULL")
 
         # Schema de coluna JSON única (o formato que o gateway irmao usa e que
         # este aceita em instalações migradas). Sem este ramo a sondagem
@@ -1017,13 +1017,13 @@ def update_connection_health(
         # saía por `if not campos` como se não houvesse nada a gravar.
         if "data" in cols and "test_status" not in cols:
             cursor.execute(f"SELECT data FROM {tbl} WHERE id = ?", (connection_id,))
-            linha = cursor.fetchone()
+            row = cursor.fetchone()
             d: Dict[str, Any] = {}
-            if linha and linha["data"]:
+            if row and row["data"]:
                 try:
-                    carregado = json.loads(linha["data"])
-                    if isinstance(carregado, dict):
-                        d = carregado
+                    loaded = json.loads(row["data"])
+                    if isinstance(loaded, dict):
+                        d = loaded
                 except Exception:
                     # Coluna corrompida ou em formato inesperado: seguimos com o
                     # dicionário vazio e regravamos a linha com os campos de
@@ -1046,21 +1046,21 @@ def update_connection_health(
             if clear_rate_limit:
                 d.pop("rateLimitedUntil", None)
             d["lastTested"] = now_iso
-            campos.append("data = ?")
-            valores.append(json.dumps(d))
+            fields.append("data = ?")
+            values.append(json.dumps(d))
 
-        if not campos:
+        if not fields:
             return False
 
         if "updated_at" in cols:
-            campos.append("updated_at = ?")
-            valores.append(now_iso)
+            fields.append("updated_at = ?")
+            values.append(now_iso)
         elif "updatedAt" in cols:
-            campos.append("updatedAt = ?")
-            valores.append(now_iso)
+            fields.append("updatedAt = ?")
+            values.append(now_iso)
 
-        valores.append(connection_id)
-        cursor.execute(f"UPDATE {tbl} SET {', '.join(campos)} WHERE id = ?", valores)
+        values.append(connection_id)
+        cursor.execute(f"UPDATE {tbl} SET {', '.join(fields)} WHERE id = ?", values)
         conn.commit()
         return cursor.rowcount > 0
     finally:
@@ -1074,7 +1074,7 @@ def update_connection_health(
 # segredo -- e um pedaco do proprio token -- e por isso NAO esta aqui. Quem
 # identifica a chave na tela e o ``name``; sem nome, o ``id`` (um UUID, que nao
 # abre porta nenhuma).
-COLUNAS_SEGURAS_DE_CHAVE = (
+SAFE_KEY_COLUMNS = (
     "id",
     "name",
     "created_at",
@@ -1092,27 +1092,27 @@ COLUNAS_SEGURAS_DE_CHAVE = (
 )
 
 # Namespace do ``key_value`` onde o gateway guarda o catalogo sincronizado.
-NAMESPACE_MODELOS = "syncedAvailableModels"
+MODELS_NAMESPACE = "syncedAvailableModels"
 
 
-def _tabela_existe(conn: sqlite3.Connection, nome: str) -> bool:
+def _table_exists(conn: sqlite3.Connection, name: str) -> bool:
     cursor = conn.execute(
-        "SELECT name FROM sqlite_master WHERE type='table' AND name = ?", (nome,)
+        "SELECT name FROM sqlite_master WHERE type='table' AND name = ?", (name,)
     )
     return cursor.fetchone() is not None
 
 
-def _lista_json(valor: Any) -> List[Any]:
+def _json_list(value: Any) -> List[Any]:
     """Le uma coluna JSON que deveria ser um array, tolerando lixo e NULL."""
-    if isinstance(valor, list):
-        return valor
-    if not valor:
+    if isinstance(value, list):
+        return value
+    if not value:
         return []
     try:
-        decodificado = json.loads(valor)
+        decoded = json.loads(value)
     except (TypeError, ValueError):
         return []
-    return decodificado if isinstance(decodificado, list) else []
+    return decoded if isinstance(decoded, list) else []
 
 
 def get_all_api_keys(db_path: str) -> List[Dict[str, Any]]:
@@ -1131,20 +1131,20 @@ def get_all_api_keys(db_path: str) -> List[Dict[str, Any]]:
     """
     conn = get_db_connection(db_path)
     try:
-        if not _tabela_existe(conn, "api_keys"):
+        if not _table_exists(conn, "api_keys"):
             return []
 
         # So pede o que a instalacao realmente tem: o schema do gateway cresce
         # entre versoes, e uma coluna ausente faria a consulta inteira falhar.
-        presentes = {linha[1] for linha in conn.execute("PRAGMA table_info(api_keys)")}
-        colunas = [c for c in COLUNAS_SEGURAS_DE_CHAVE if c in presentes]
-        if "id" not in colunas:
+        present = {row[1] for row in conn.execute("PRAGMA table_info(api_keys)")}
+        columns = [c for c in SAFE_KEY_COLUMNS if c in present]
+        if "id" not in columns:
             return []
 
-        resultado: List[Dict[str, Any]] = []
-        for linha in conn.execute(f"SELECT {', '.join(colunas)} FROM api_keys"):
-            item = dict(linha)
-            resultado.append({
+        result: List[Dict[str, Any]] = []
+        for row in conn.execute(f"SELECT {', '.join(columns)} FROM api_keys"):
+            item = dict(row)
+            result.append({
                 "id": str(item.get("id") or ""),
                 "name": item.get("name") or "",
                 "createdAt": item.get("created_at"),
@@ -1157,14 +1157,14 @@ def get_all_api_keys(db_path: str) -> List[Dict[str, Any]]:
                 "isActive": bool(item["is_active"]) if item.get("is_active") is not None else True,
                 "isBanned": bool(item.get("is_banned")),
                 "modelAccessMode": item.get("model_access_mode") or "all",
-                "allowedModels": _lista_json(item.get("allowed_models")),
-                "allowedCombos": _lista_json(item.get("allowed_combos")),
-                "scopes": _lista_json(item.get("scopes")),
+                "allowedModels": _json_list(item.get("allowed_models")),
+                "allowedCombos": _json_list(item.get("allowed_combos")),
+                "scopes": _json_list(item.get("scopes")),
                 "maxRequestsPerDay": item.get("max_requests_per_day"),
                 "maxRequestsPerMinute": item.get("max_requests_per_minute"),
             })
-        resultado.sort(key=lambda k: (k["name"] or k["id"]).lower())
-        return resultado
+        result.sort(key=lambda k: (k["name"] or k["id"]).lower())
+        return result
     finally:
         conn.close()
 
@@ -1185,38 +1185,38 @@ def get_all_registered_models(db_path: str) -> List[Dict[str, Any]]:
     """
     conn = get_db_connection(db_path)
     try:
-        if not _tabela_existe(conn, "key_value"):
+        if not _table_exists(conn, "key_value"):
             return []
 
-        resultado: List[Dict[str, Any]] = []
-        for chave, valor in conn.execute(
-            "SELECT key, value FROM key_value WHERE namespace = ?", (NAMESPACE_MODELOS,)
+        result: List[Dict[str, Any]] = []
+        for key, value in conn.execute(
+            "SELECT key, value FROM key_value WHERE namespace = ?", (MODELS_NAMESPACE,)
         ):
             # ``<provedor>:<id da conexao>`` -- o id e um UUID com hifens, nunca
             # com dois-pontos, entao o primeiro separador e o unico.
-            provider, _, connection_id = str(chave).partition(":")
-            for entrada in _lista_json(valor):
-                if not isinstance(entrada, dict):
+            provider, _, connection_id = str(key).partition(":")
+            for entry in _json_list(value):
+                if not isinstance(entry, dict):
                     continue
-                identificador = entrada.get("id")
-                if not identificador:
+                identifier = entry.get("id")
+                if not identifier:
                     continue
-                resultado.append({
-                    "id": str(identificador),
-                    "name": entrada.get("name") or str(identificador),
+                result.append({
+                    "id": str(identifier),
+                    "name": entry.get("name") or str(identifier),
                     "provider": provider,
                     "connectionId": connection_id,
-                    "source": entrada.get("source") or "",
-                    "description": entrada.get("description") or "",
-                    "inputTokenLimit": entrada.get("inputTokenLimit"),
-                    "outputTokenLimit": entrada.get("outputTokenLimit"),
+                    "source": entry.get("source") or "",
+                    "description": entry.get("description") or "",
+                    "inputTokenLimit": entry.get("inputTokenLimit"),
+                    "outputTokenLimit": entry.get("outputTokenLimit"),
                     "supportedEndpoints": [
-                        str(e) for e in _lista_json(entrada.get("supportedEndpoints"))
+                        str(e) for e in _json_list(entry.get("supportedEndpoints"))
                     ],
                 })
 
-        resultado.sort(key=lambda m: (m["provider"].lower(), m["id"].lower()))
-        return resultado
+        result.sort(key=lambda m: (m["provider"].lower(), m["id"].lower()))
+        return result
     except sqlite3.Error:
         # ``key_value`` existe mas esta em uso ou em formato inesperado: o cartao
         # cai para o estado vazio em vez de levar o painel junto.
@@ -1225,7 +1225,7 @@ def get_all_registered_models(db_path: str) -> List[Dict[str, Any]]:
         conn.close()
 
 
-def _alvo_do_passo(passo: Any) -> Optional[str]:
+def _step_target(step: Any) -> Optional[str]:
     """Um passo de combo como texto, do jeito que o próprio gateway o nomeia.
 
     Segue `getComboStepTarget` (src/lib/combos/steps.ts): o modelo de um passo
@@ -1233,19 +1233,19 @@ def _alvo_do_passo(passo: Any) -> Optional[str]:
     `provider-wildcard` (padrão `*` quando ausente). Um passo antigo, gravado só
     como texto, já é o alvo.
     """
-    if isinstance(passo, str):
-        return passo.strip() or None
-    if not isinstance(passo, dict):
+    if isinstance(step, str):
+        return step.strip() or None
+    if not isinstance(step, dict):
         return None
-    for campo in ("model", "comboName"):
-        valor = passo.get(campo)
-        if isinstance(valor, str) and valor.strip():
-            return valor.strip()
-    provedor = passo.get("providerId")
-    if isinstance(provedor, str) and provedor.strip():
-        padrao = passo.get("modelPattern")
-        padrao = padrao.strip() if isinstance(padrao, str) and padrao.strip() else "*"
-        return f"{provedor.strip()}/{padrao}"
+    for field_name in ("model", "comboName"):
+        value = step.get(field_name)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    provider = step.get("providerId")
+    if isinstance(provider, str) and provider.strip():
+        default = step.get("modelPattern")
+        default = default.strip() if isinstance(default, str) and default.strip() else "*"
+        return f"{provider.strip()}/{default}"
     return None
 
 
@@ -1275,9 +1275,9 @@ def get_all_combos(db_path: str) -> List[Dict[str, Any]]:
                 # Neste gateway não há coluna `models`: os passos ficam no JSON
                 # da coluna `data`, um objeto por passo. Lendo só a coluna, todo
                 # combo aparecia com 0 modelos.
-                passos = (_decode_json(item.get("data")) or {}).get("models")
-                alvos = (_alvo_do_passo(passo) for passo in (passos if isinstance(passos, list) else []))
-                models = [alvo for alvo in alvos if alvo]
+                steps = (_decode_json(item.get("data")) or {}).get("models")
+                targets = (_step_target(step) for step in (steps if isinstance(steps, list) else []))
+                models = [target for target in targets if target]
             result.append({
                 "id": str(item.get("id")),
                 "name": item.get("name"),
@@ -1340,16 +1340,16 @@ class HostDiscoveryEngine:
         self.extra_paths = extra_paths or []
         # Pasta informada que não existe (volume não montado, caminho digitado
         # errado): nada é descoberto, nem nos caminhos fixos do container.
-        self.sem_host = not os.path.isdir(self.host_home)
+        self.no_host = not os.path.isdir(self.host_home)
 
     @staticmethod
     def _resolve_host_home(override: Optional[str] = None) -> str:
         # Um HOST_HOME informado vale como está, exista ou não. Trocar em
         # silêncio um caminho que não existe pelo HOME do processo lia
         # credenciais de uma pasta que o operador não indicou.
-        informado = override or os.environ.get("HOST_HOME")
-        if informado:
-            return informado
+        provided = override or os.environ.get("HOST_HOME")
+        if provided:
+            return provided
         if os.path.exists("/root/host") and os.path.isdir("/root/host"):
             return "/root/host"
         if os.path.exists("/host") and os.path.isdir("/host"):
@@ -1357,7 +1357,7 @@ class HostDiscoveryEngine:
         return os.path.expanduser("~")
 
     def _read_json(self, path: str) -> Optional[Dict[str, Any]]:
-        if self.sem_host or not os.path.exists(path) or not os.path.isfile(path):
+        if self.no_host or not os.path.exists(path) or not os.path.isfile(path):
             return None
         try:
             with open(path, "r", encoding="utf-8") as f:
@@ -1378,7 +1378,7 @@ class HostDiscoveryEngine:
         jetski_candidates = ([
             os.path.join(self.host_home, ".gemini", "jetski-standalone-oauth-token"),
             os.path.join(self.host_home, ".config", "antigravity", "jetski-standalone-oauth-token"),
-            os.path.join(PASTA_GEMINI_DO_CONTAINER, "jetski-standalone-oauth-token"),
+            os.path.join(CONTAINER_GEMINI_DIR, "jetski-standalone-oauth-token"),
         ] if antigravity else []) + self.extra_paths
 
         for p in jetski_candidates:
@@ -1404,7 +1404,7 @@ class HostDiscoveryEngine:
             path for path, wanted in (
                 (os.path.join(self.host_home, ".gemini", "oauth_creds.json"), gemini_cli),
                 (os.path.join(self.host_home, ".config", "antigravity", "oauth_creds.json"), antigravity),
-                (os.path.join(PASTA_GEMINI_DO_CONTAINER, "oauth_creds.json"), gemini_cli),
+                (os.path.join(CONTAINER_GEMINI_DIR, "oauth_creds.json"), gemini_cli),
             ) if wanted
         ]
         for p in creds_candidates:
@@ -1595,19 +1595,19 @@ class HostDiscoveryEngine:
 # Provedores: renovação, sondagem e saneamento por tipo de conexão
 # ---------------------------------------------------------------------------
 
-class _SemRedirecionamento(urllib.request.HTTPRedirectHandler):
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
     """O 3xx volta como erro: um token que outro endereço devolva nunca é gravado."""
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
 
 
-_ABRIDOR = urllib.request.build_opener(_SemRedirecionamento)
+_OPENER = urllib.request.build_opener(_NoRedirect)
 
 
-def abrir_sem_redirecionar(requisicao: urllib.request.Request, timeout: float) -> Any:
+def open_without_redirect(req: urllib.request.Request, timeout: float) -> Any:
     """O `urlopen` das renovações, sem seguir redirecionamento."""
-    return _ABRIDOR.open(requisicao, timeout=timeout)
+    return _OPENER.open(req, timeout=timeout)
 
 
 class GoogleProvider:
@@ -1672,13 +1672,13 @@ class GoogleProvider:
             data=payload,
             headers={
                 "Content-Type": "application/x-www-form-urlencoded",
-                "User-Agent": f"{NOME_DO_PRODUTO}/1.0",
+                "User-Agent": f"{PRODUCT_NAME}/1.0",
             },
             method="POST",
         )
 
         try:
-            with abrir_sem_redirecionar(req, timeout=20.0) as resp:
+            with open_without_redirect(req, timeout=20.0) as resp:
                 data = json.loads(resp.read().decode("utf-8"))
                 return True, data, "OK"
         except urllib.error.HTTPError as e:
@@ -1772,15 +1772,15 @@ class GenericOAuthProvider:
                     headers={
                         "Content-Type": "application/x-www-form-urlencoded",
                         "Accept": "application/json",
-                        "User-Agent": f"{NOME_DO_PRODUTO}/1.0",
+                        "User-Agent": f"{PRODUCT_NAME}/1.0",
                     },
                     method="POST",
                 )
-                with abrir_sem_redirecionar(req, timeout=15.0) as resp:
+                with open_without_redirect(req, timeout=15.0) as resp:
                     data = json.loads(resp.read().decode("utf-8"))
                     new_tok = data.get("access_token") or data.get("accessToken")
                     if isinstance(new_tok, str) and new_tok.strip():
-                        exp_in = segundos_de_validade(data.get("expires_in"), 3600)
+                        exp_in = ttl_seconds(data.get("expires_in"), 3600)
                         res = {
                             "accessToken": new_tok,
                             # Nulo ou vazio na resposta não apaga o que está em uso.
@@ -1917,11 +1917,11 @@ class LocalProvider:
 
     @staticmethod
     def _base_url(conn: Dict[str, Any]) -> str:
-        especifico = conn.get("providerSpecificData") or {}
+        provider_data = conn.get("providerSpecificData") or {}
         return str(
             conn.get("baseUrl")
-            or especifico.get("baseUrl")
-            or especifico.get("baseURL")
+            or provider_data.get("baseUrl")
+            or provider_data.get("baseURL")
             or ""
         )
 
@@ -1929,13 +1929,13 @@ class LocalProvider:
     def is_local_connection(cls, conn: Dict[str, Any]) -> bool:
         """Classificacao de "local" compartilhada, para os providers nao brigarem."""
         provider = str(conn.get("provider", "")).lower()
-        endereco = cls._base_url(conn)
-        if endereco:
+        address = cls._base_url(conn)
+        if address:
             # Endereco declarado decide sozinho. O marcador "ollama" tambem casa
             # com a conta hospedada em https://ollama.com/v1, e trata-la como
             # local mandaria o sincronizador sondar um catalogo que nao existe
             # ali, alem de tirar a conexao do caminho de validacao de chave.
-            return any(host in endereco for host in LOCAL_HOSTS)
+            return any(host in address for host in LOCAL_HOSTS)
         # The hosted service, whatever the marker below says: with no address it
         # is the account, not an instance of this machine.
         if provider in ("ollama-cloud", "ollamacloud"):
@@ -1969,7 +1969,7 @@ class LocalProvider:
             target = f"{origin}{path}" if path.startswith("/api") else f"{root}{path}"
             try:
                 req = urllib.request.Request(
-                    target, headers={"User-Agent": f"{NOME_DO_PRODUTO}-LocalProbe/1.0"}
+                    target, headers={"User-Agent": f"{PRODUCT_NAME}-LocalProbe/1.0"}
                 )
                 if api_key:
                     # Unredirected: urllib repeats every other header at the
@@ -2085,27 +2085,27 @@ class LocalProvider:
 
 
 # Short on purpose: the page is built on the server, and the operator waits for it.
-TIMEOUT_DE_SONDAGEM = 3.0
+PROBE_TIMEOUT = 3.0
 
 
-def sondar(router_url: str) -> Dict[str, Any]:
+def probe_models(router_url: str) -> Dict[str, Any]:
     """Whether the gateway answers, with which status and how fast. Not cached: web.py does that."""
     if not router_url:
         return {"url": router_url, "online": True, "statusCode": 200, "latencyMs": 0}
-    comeco = time.time()
+    started_at = time.time()
     try:
-        pedido = urllib.request.Request(
-            router_url, headers={"User-Agent": f"{NOME_DO_PRODUTO}-Healthcheck/1.0"}
+        request = urllib.request.Request(
+            router_url, headers={"User-Agent": f"{PRODUCT_NAME}-Healthcheck/1.0"}
         )
-        with urllib.request.urlopen(pedido, timeout=TIMEOUT_DE_SONDAGEM) as resposta:
-            codigo = resposta.status
-    except urllib.error.HTTPError as erro:
-        codigo = erro.code
+        with urllib.request.urlopen(request, timeout=PROBE_TIMEOUT) as response:
+            code = response.status
+    except urllib.error.HTTPError as error:
+        code = error.code
     except Exception:
-        codigo = 0
+        code = 0
     return {
         "url": router_url,
-        "online": 0 < codigo < 500,
-        "statusCode": codigo,
-        "latencyMs": int((time.time() - comeco) * 1000),
+        "online": 0 < code < 500,
+        "statusCode": code,
+        "latencyMs": int((time.time() - started_at) * 1000),
     }

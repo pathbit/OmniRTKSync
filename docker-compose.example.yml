@@ -143,22 +143,25 @@ services:
   # --- Acesso remoto (opcional, nao sobe por padrao) -----------------------
   #
   # Os dois servicos abaixo so existem quando voce pede o perfil:
-  #   docker compose --profile tunel   up -d   # URL publica via Cloudflare
+  #   docker compose --profile tunnel   up -d   # URL publica via Cloudflare
   #   docker compose --profile tailnet up -d   # no na sua tailnet (nada publicado)
   #
   # ANTES DE LIGAR QUALQUER UM DOS DOIS, leia docs/wiki/Remote-Access.md. O
   # resumo: deixe REQUIRE_API_KEY=true. Sem chave exigida, o OmniRoute 3.8.56
   # atendeu o chat de um cliente sem chave nenhuma, e um tunel entrega essa
   # porta a quem souber a URL. O login e a configuracao requireLogin dele.
-  omnirtk-tunel:
+  # Upgrading: run `up -d --remove-orphans` once, or a tunnel started under the
+  # former service name keeps the gateway public.
+  omnirtk-tunnel:
     # Um container em vez do controle de tunel do painel do gateway: na imagem
     # do OmniRoute 3.8.56 o cloudflared nao vem instalado, e o que o painel
     # liga nao aparece no compose. Aqui o tunel e uma peca declarada, que sobe
     # e desce com o resto e deixa rastro no compose.
     image: cloudflare/cloudflared:latest
-    container_name: omnirtk-tunel
-    hostname: omnirtk-tunel
-    profiles: ["tunel"]
+    container_name: omnirtk-tunnel
+    hostname: omnirtk-tunnel
+    # legacy-name: `--profile tunel` still starts it
+    profiles: ["tunnel", "tunel"]
     restart: unless-stopped
     # Sem TUNNEL_TOKEN: quick tunnel, URL aleatoria a cada subida, zero
     # configuracao, boa para uma demonstracao. Com TUNNEL_TOKEN de um tunel
