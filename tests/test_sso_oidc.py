@@ -299,7 +299,7 @@ class SSOBase(unittest.TestCase):
         for cookie in response.cookies():
             if cookie.startswith("omnirtksync_session="):
                 return cookie.split(";", 1)[0]
-        self.fail("the form did not issue a session cookie")
+        raise self.failureException("the form did not issue a session cookie")
 
     # -- the flow, in two halves ------------------------------------------
 
@@ -315,7 +315,7 @@ class SSOBase(unittest.TestCase):
         for cookie in response.cookies():
             if cookie.startswith("omnirtksync_sso_state="):
                 return state, cookie.split(";", 1)[0]
-        self.fail("the way there did not write the state cookie")
+        raise self.failureException("the way there did not write the state cookie")
 
     def return_call(self, state, cookie, code="provider-code", extras=None, host=None):
         query = {"state": state, "code": code}
