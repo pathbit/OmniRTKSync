@@ -86,8 +86,10 @@ OmniRTKSync --daemon --db-path ~/.omniroute/storage.sqlite
 OmniRTKSync --daemon --no-web
 ```
 
-`--db-path` es opcional: sin ella, el sincronizador prueba las ubicaciones habituales. Vea
-[Configuración](Configuration-es.md).
+`--db-path` es opcional: sin ella, el sincronizador prueba las ubicaciones habituales. En Linux y
+macOS, un OmniRoute nativo guarda su base de datos en `~/.omniroute/storage.sqlite`, salvo que se
+le indique otra cosa (`DATA_DIR`); `~/.omniroute/data/storage.sqlite` también se prueba, y antes.
+La lista completa está en [Configuración](Configuration-es.md).
 
 `--status` y `--once` salen con `1`, con el motivo, cuando la ruta no contiene una base de datos que
 este sincronizador pueda usar (no existe, es de otro proyecto, ilegible, de solo lectura). Solo el

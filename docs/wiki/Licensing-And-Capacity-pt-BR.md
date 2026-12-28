@@ -326,17 +326,12 @@ subsistema de cota, abaixo.
 mesmo inventário:
 
 ```bash
-omnirtksync --status --db-path ~/.omniroute/data/storage.sqlite
+omnirtksync --status --db-path ~/.omniroute/storage.sqlite
 ```
 
-O produto tenta cinco caminhos, nesta ordem, e fica com o primeiro que existir:
-`/app/data/storage.sqlite`, `/app/data/data.sqlite`,
-`~/.omniroute/data/storage.sqlite`, `~/.omniroute/storage.sqlite`,
-`~/.omniroute/data.sqlite`
-`[FONTE: src/omni_rtksync/config.py, Settings.from_env]`. Ou seja, o trecho `data/`
-não é obrigatório — ele só vem primeiro. Escreva o caminho que a sua instalação de
-fato tem; numa instalação em contêiner é o primeiro, numa local geralmente é o
-terceiro.
+Sem `--db-path`, o produto procura o banco sozinho; os lugares que ele tenta, em
+ordem, estão em `DB_PATH` na página de [Configuração](Configuration-pt-BR.md)
+`[FONTE: src/omni_rtksync/config.py, Settings.from_env]`.
 
 **O que o painel não mostra, e não vai fingir que mostra:** contagens de tokens,
 percentual de cota consumida, a janela restante ou `max_concurrent`. O
@@ -521,7 +516,7 @@ passou pelo gateway com a divisão exata de tokens de que a fórmula precisa
 ```bash
 # Instalação nativa. Num contêiner, copie o banco antes, como acima
 # (com o arquivo `-wal`, ou a contagem sai a menos).
-sqlite3 -header -column ~/.omniroute/data/storage.sqlite "
+sqlite3 -header -column ~/.omniroute/storage.sqlite "
 SELECT provider,
        count(*)                                  AS requests,
        sum(tokens_input + tokens_cache_creation) AS billed_input,

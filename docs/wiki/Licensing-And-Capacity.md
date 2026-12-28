@@ -325,16 +325,12 @@ section below.
 inventory:
 
 ```bash
-omnirtksync --status --db-path ~/.omniroute/data/storage.sqlite
+omnirtksync --status --db-path ~/.omniroute/storage.sqlite
 ```
 
-The product tries five paths, in this order, and takes the first that exists:
-`/app/data/storage.sqlite`, `/app/data/data.sqlite`,
-`~/.omniroute/data/storage.sqlite`, `~/.omniroute/storage.sqlite`,
-`~/.omniroute/data.sqlite`
-`[SOURCE: src/omni_rtksync/config.py, Settings.from_env]`. So the `data/` segment is not
-required — it simply comes first. Write the path your install actually has; on
-a container install that is the first, on a local one usually the third.
+Without `--db-path` the product looks for the database itself; the places it tries,
+in order, are listed under `DB_PATH` in [Configuration](Configuration.md)
+`[SOURCE: src/omni_rtksync/config.py, Settings.from_env]`.
 
 **What the dashboard does not show, and will not pretend to:** token counts, a
 percentage of quota consumed, the remaining window, or `max_concurrent`. The
@@ -520,7 +516,7 @@ needs `[SOURCE: schema read from a running diegosouzapw/omniroute:latest, 2026-0
 ```bash
 # Native install. For a container, copy the database first, as above
 # (with the `-wal` file, or the count comes out short).
-sqlite3 -header -column ~/.omniroute/data/storage.sqlite "
+sqlite3 -header -column ~/.omniroute/storage.sqlite "
 SELECT provider,
        count(*)                                  AS requests,
        sum(tokens_input + tokens_cache_creation) AS billed_input,

@@ -308,16 +308,12 @@ completa están en la sección del subsistema de cuotas, abajo.
 inventario:
 
 ```bash
-omnirtksync --status --db-path ~/.omniroute/data/storage.sqlite
+omnirtksync --status --db-path ~/.omniroute/storage.sqlite
 ```
 
-El producto prueba cinco rutas, en este orden, y toma la primera que existe:
-`/app/data/storage.sqlite`, `/app/data/data.sqlite`,
-`~/.omniroute/data/storage.sqlite`, `~/.omniroute/storage.sqlite`,
-`~/.omniroute/data.sqlite`
-`[FUENTE: src/omni_rtksync/config.py, Settings.from_env]`. Así que el segmento `data/` no es
-obligatorio: simplemente va primero. Escriba la ruta que su instalación tiene de verdad; en una
-instalación en contenedor es la primera, en una local suele ser la tercera.
+Sin `--db-path`, el producto busca la base de datos por sí mismo; los lugares que prueba, en orden,
+están en `DB_PATH` en la página de [Configuración](Configuration-es.md)
+`[FUENTE: src/omni_rtksync/config.py, Settings.from_env]`.
 
 **Lo que el panel no muestra ni finge mostrar:** recuento de tokens, porcentaje de cuota consumida,
 ventana restante ni `max_concurrent`. El sincronizador lee la salud de las credenciales; no es un
@@ -495,7 +491,7 @@ desglose exacto de tokens que necesita la fórmula
 ```bash
 # Instalación nativa. Con un contenedor, copie antes la base de datos, como arriba
 # (con el archivo `-wal`, o el recuento sale corto).
-sqlite3 -header -column ~/.omniroute/data/storage.sqlite "
+sqlite3 -header -column ~/.omniroute/storage.sqlite "
 SELECT provider,
        count(*)                                  AS requests,
        sum(tokens_input + tokens_cache_creation) AS billed_input,
