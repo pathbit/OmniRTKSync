@@ -21,7 +21,7 @@ from .credential_check import (
     looks_encrypted,
 )
 from . import legacy
-from .logs import get_logger, setup_logging
+from .logs import earlier_release_log, get_logger, setup_logging
 from .prefs import settle_language
 from .models import ConnectionRecord
 from .cron import CronScheduler
@@ -672,7 +672,8 @@ def main():
 
     # Before anything writes to the data folder or opens the preference database.
     settle_language(
-        settings.get_prefs_path(), settings.get_recovery_file_path(), settings.get_auth_file_path())
+        settings.get_prefs_path(), settings.get_recovery_file_path(), settings.get_auth_file_path(),
+        earlier_release_log(settings.db_path))
 
     # Emergency credential: generated only once, so that the operator can get back
     # into the dashboard after forgetting a password changed on the screen.
