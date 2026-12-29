@@ -57,7 +57,7 @@ docker exec omnirtk-sync cat /app/data/.dashboard_recovery
 ## Images
 
 ```bash
-docker pull ghcr.io/pathbit/omnirtksync:1.2.0
+docker pull ghcr.io/pathbit/omnirtksync:1.2.1
 docker pull ghcr.io/pathbit/omnirtksync:latest
 ```
 
