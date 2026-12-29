@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "OmniRTKSync"
-version = "1.2.0"
+version = "1.2.1"
 description = "OmniRoute Universal Token & Connection Synchronizer"
 readme = "README.md"
 authors = [
