@@ -42,6 +42,7 @@ import urllib.parse
 import zlib
 from contextlib import closing
 from typing import Any, Dict, Optional
+from unittest import mock
 from urllib.parse import parse_qs, urlencode, urlparse
 
 from omni_rtksync import protection, sso
@@ -928,10 +929,10 @@ class SamlUrls(unittest.TestCase):
         self.assertEqual(data["https"], "off")
         self.assertNotIn("server_port", data)
 
+    @mock.patch.object(sso, "_saml_available", None)
+    @mock.patch.dict("sys.modules", {"onelogin.saml2.auth": None})
     def test_without_library_dashboard_refuses_instead_of_crashing(self):
-        if sso.saml_available():
-            self.skipTest("the library is installed on this machine")
-        with self.assertRaises(sso.SSOFailure):
+        with self.assertRaisesRegex(sso.SSOFailure, "SAML2 is not available"):
             sso.process_saml_response(self.config, "anything", "_id")
 
 
